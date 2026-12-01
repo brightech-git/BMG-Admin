@@ -1,0 +1,529 @@
+/* Admin sign-in. Colours come from the theme tokens in src/index.css. */
+.al-page {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 16px;
+  overflow: hidden;
+  background: var(--background-color);
+  color: var(--primary-text-color);
+}
+
+.al-page-glow {
+  position: absolute;
+  top: -30%;
+  right: -10%;
+  width: 60vw;
+  height: 60vw;
+  border-radius: 999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--primary-color) 16%, transparent), transparent 65%);
+  pointer-events: none;
+}
+
+.al-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100dvh - 32px);
+  max-width: 1280px;
+  margin: 0 auto;
+  gap: 16px;
+}
+
+@media (min-width: 992px) {
+  .al-shell {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+}
+
+/* ---------- Brand panel ---------- */
+.al-brand {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 36px 40px;
+  overflow: hidden;
+  border-radius: 28px;
+  color: #ffffff;
+  background:
+    radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--primary-color) 70%, transparent), transparent 60%),
+    radial-gradient(80% 60% at 0% 0%, color-mix(in srgb, var(--accent-color) 22%, transparent), transparent 70%),
+    linear-gradient(160deg, #0d1118 0%, #141b27 60%, #1b2230 100%);
+  box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.55);
+}
+
+@media (min-width: 992px) {
+  .al-brand {
+    display: flex;
+  }
+}
+
+.al-brand::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(180deg, black, transparent 70%);
+  pointer-events: none;
+}
+
+.al-brand-watermark {
+  position: absolute;
+  right: -120px;
+  bottom: -120px;
+  width: 460px;
+  opacity: 0.12;
+  filter: grayscale(1) brightness(3);
+  animation: al-turn 90s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes al-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.al-brand-glow {
+  position: absolute;
+  top: 30%;
+  left: -80px;
+  width: 260px;
+  height: 260px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), transparent 70%);
+  pointer-events: none;
+}
+
+.al-brand-top,
+.al-brand-body,
+.al-brand-foot {
+  position: relative;
+  z-index: 1;
+}
+
+.al-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.al-logo-tile {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.45);
+}
+
+.al-logo-tile img {
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+}
+
+.al-logo-tile-sm {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-color);
+}
+
+.al-brand-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.al-brand-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.al-brand-body {
+  max-width: 440px;
+  padding: 40px 0;
+}
+
+.al-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--primary-color);
+}
+
+.al-eyebrow-light {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.al-brand-title {
+  margin: 12px 0 0;
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.al-features {
+  display: grid;
+  gap: 12px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.al-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px);
+}
+
+.al-feature-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  color: #ffffff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 85%, white), var(--primary-color));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 16px -8px var(--primary-color);
+}
+
+.al-feature-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.al-feature-text {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.al-brand-foot {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* ---------- Form side ---------- */
+.al-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px 4px;
+}
+
+@media (min-width: 992px) {
+  .al-main {
+    padding: 12px 24px;
+  }
+}
+
+.al-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (min-width: 992px) {
+  .al-topbar {
+    justify-content: flex-end;
+  }
+
+  .al-mobile-brand {
+    display: none !important;
+  }
+}
+
+.al-mobile-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.al-mobile-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--primary-text-color);
+}
+
+.al-topbar .tp-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .al-topbar .tp-swatches {
+    display: none;
+  }
+}
+
+.al-form-wrap {
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: 40px 0;
+  animation: al-rise 0.5s ease-out;
+}
+
+@keyframes al-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.al-title {
+  margin: 8px 0 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--primary-text-color);
+}
+
+.al-subtitle {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--secondary-text-color);
+}
+
+.al-form {
+  display: grid;
+  gap: 18px;
+  margin-top: 28px;
+}
+
+.al-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary-text-color);
+}
+
+.al-input-wrap {
+  position: relative;
+}
+
+.al-input-icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  color: var(--muted-text-color);
+  pointer-events: none;
+  transition: color 0.2s ease;
+}
+
+.al-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px 0 44px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--card-background-color);
+  color: var(--primary-text-color);
+  font-size: 14px;
+  box-shadow: var(--shadow-sm);
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.al-input::placeholder {
+  color: var(--muted-text-color);
+  opacity: 0.8;
+}
+
+.al-input:hover {
+  border-color: color-mix(in srgb, var(--primary-color) 40%, var(--border-color));
+}
+
+.al-input:focus {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+
+.al-input-wrap:focus-within .al-input-icon {
+  color: var(--primary-color);
+}
+
+.al-input-pass {
+  padding-right: 48px;
+}
+
+.al-eye {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--secondary-text-color);
+  cursor: pointer;
+}
+
+.al-eye:hover {
+  background: var(--surface-muted);
+  color: var(--primary-text-color);
+}
+
+.al-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 50px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 12px;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary-color) 86%, white), var(--primary-color) 55%, color-mix(in srgb, var(--primary-color) 85%, black));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 14px 26px -14px var(--primary-color);
+  transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
+}
+
+.al-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.al-submit:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.al-submit:disabled {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.al-submit-arrow {
+  transition: transform 0.2s ease;
+}
+
+.al-submit:hover .al-submit-arrow {
+  transform: translateX(3px);
+}
+
+.al-spin {
+  animation: al-spin 0.8s linear infinite;
+}
+
+@keyframes al-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.al-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--error-color) 30%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--error-color) 8%, var(--card-background-color));
+  animation: al-rise 0.25s ease-out;
+}
+
+.al-alert-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--error-color);
+}
+
+.al-alert-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.al-alert-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary-text-color);
+}
+
+.al-alert-text {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--secondary-text-color);
+}
+
+.al-alert-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary-text-color);
+  cursor: pointer;
+}
+
+.al-alert-close:hover {
+  background: color-mix(in srgb, var(--error-color) 12%, transparent);
+}
+
+.al-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 28px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-color);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--secondary-text-color);
+}
+
+.al-help svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--primary-color);
+}
+
+.al-eye:focus-visible,
+.al-submit:focus-visible,
+.al-alert-close:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .al-brand-watermark,
+  .al-form-wrap,
+  .al-alert {
+    animation: none;
+  }
+}

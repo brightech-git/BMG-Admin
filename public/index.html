@@ -26,13 +26,24 @@
   <!-- PWA manifest file for progressive web app configuration -->
   <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
 
-  <!-- Tailwind CSS framework for utility-first styling -->
-  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
 
-  <!-- Google Fonts: Lora, Playfair Display, Roboto, Inter -->
-  <link
-    href="https://fonts.googleapis.com/css2?family=Lora:wght@400;500;700&family=Playfair+Display:wght@400;600;700&family=Roboto:wght@400;500;700&family=Inter:wght@400;600&display=swap"
-    rel="stylesheet">
+  <!-- Colour theme and light/dark mode, applied before the app loads so there is no flash.
+       Keep the keys in sync with src/theme/presets.js -->
+  <script>
+    (function () {
+      try {
+        var themes = ['ember', 'ocean', 'forest', 'violet', 'gold'];
+        var preset = localStorage.getItem('admin-theme-preset');
+        var mode = localStorage.getItem('admin-theme-mode') || 'light';
+        if (themes.indexOf(preset) === -1) preset = 'ember';
+        if (mode === 'system') mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        var root = document.documentElement;
+        root.setAttribute('data-theme', preset);
+        if (mode === 'dark') root.classList.add('dark');
+        root.style.colorScheme = mode;
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Font Awesome for using icons like social media, cart, etc. -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
@@ -46,16 +57,9 @@
   <!-- Message for users who have JavaScript disabled -->
   <noscript>You need to enable JavaScript to run this app.</noscript>
 
-  <!-- jsPDF library for generating PDF documents -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
-  <!-- jsPDF plugin for creating tables in PDFs -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 
-  <!-- Razorpay payment gateway script -->
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 
-  <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- React root element where the app is rendered -->
   <div id="root"></div>

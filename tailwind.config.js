@@ -3,10 +3,19 @@ export default {
     content: [
         "./src/**/*.{js,jsx,ts,tsx}", // Adjust to your source folder
     ],
+    darkMode: 'class',
     theme: {
         extend: {
             colors: {
                 primary: "var(--primary-color)",
+                "primary-hover": "var(--primary-hover)",
+                "primary-soft": "var(--primary-soft)",
+                "primary-subtle": "var(--primary-subtle)",
+                accent: "var(--accent-color)",
+                surface: "var(--card-background-color)",
+                "surface-muted": "var(--surface-muted)",
+                page: "var(--background-color)",
+                mutedText: "var(--muted-text-color)",
                 secondary: "var(--secondary-color)",
                 success: "var(--success-color)",
                 error: "var(--error-color)",
@@ -18,6 +27,7 @@ export default {
                 secondaryText: "var(--secondary-text-color)",
             },
             fontFamily: {
+                sans: "var(--font-inter)",
                 primary: "var(--font-primary)",
                 secondary: "var(--font-secondary)",
             },
@@ -59,7 +69,9 @@ export default {
         'bg-error', 'hover:bg-error',
         'bg-warning', 'hover:bg-warning',
         'bg-info', 'hover:bg-info',
-        'bg-activeBorder', 'hover:bg-activeBorder'
+        'bg-activeBorder', 'hover:bg-activeBorder',
+        // FileUploadArea builds bg-<colour>-500 at runtime
+        { pattern: /^bg-(green|yellow|orange|red)-500$/ },
     ],
 };
 

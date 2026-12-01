@@ -1,0 +1,103 @@
+/*
+ * Bridge for older screens until they move to the new UI components.
+ * Loaded after Bootstrap (see src/index.js) so these win.
+ *
+ * 1. Points Bootstrap's own variables at our theme tokens.
+ * 2. In dark mode, remaps the hard-coded Tailwind light colours
+ *    (bg-white, text-gray-800, border-gray-200 …) to theme tokens.
+ * Delete rules here as screens are rebuilt.
+ */
+html:root {
+  --bs-body-font-family: var(--font-inter);
+  --bs-body-bg: var(--background-color);
+  --bs-body-color: var(--primary-text-color);
+  --bs-border-color: var(--border-color);
+  --bs-primary: var(--primary-color);
+  --bs-link-color: var(--primary-color);
+  --bs-link-hover-color: var(--primary-hover);
+}
+
+html.dark:root {
+  --bs-secondary-color: var(--secondary-text-color);
+  --bs-tertiary-bg: var(--surface-muted);
+  --bs-secondary-bg: var(--surface-muted);
+  --bs-emphasis-color: var(--primary-text-color);
+  --bs-heading-color: var(--primary-text-color);
+}
+
+body {
+  background-color: var(--background-color);
+  color: var(--primary-text-color);
+}
+
+/* ---------- Dark mode: legacy light surfaces ---------- */
+.dark .bg-white,
+.dark .bg-light,
+.dark .card,
+.dark .modal-content,
+.dark .dropdown-menu,
+.dark .list-group-item {
+  background-color: var(--card-background-color) !important;
+  color: var(--primary-text-color);
+  border-color: var(--border-color);
+}
+
+.dark .bg-gray-50,
+.dark .bg-gray-100,
+.dark .bg-slate-50,
+.dark .bg-slate-100,
+.dark .bg-neutral-50,
+.dark .bg-neutral-100 {
+  background-color: var(--surface-muted) !important;
+}
+
+.dark .text-black,
+.dark .text-dark,
+.dark .text-gray-900,
+.dark .text-gray-800,
+.dark .text-gray-700,
+.dark .text-slate-900,
+.dark .text-slate-800,
+.dark .text-slate-700 {
+  color: var(--primary-text-color) !important;
+}
+
+.dark .text-gray-600,
+.dark .text-gray-500,
+.dark .text-slate-600,
+.dark .text-slate-500,
+.dark .text-muted {
+  color: var(--secondary-text-color) !important;
+}
+
+.dark .border-gray-100,
+.dark .border-gray-200,
+.dark .border-gray-300,
+.dark .border-slate-200,
+.dark .border-slate-300 {
+  border-color: var(--border-color) !important;
+}
+
+.dark .table {
+  --bs-table-bg: var(--card-background-color);
+  --bs-table-color: var(--primary-text-color);
+  --bs-table-border-color: var(--border-color);
+  --bs-table-striped-bg: var(--surface-muted);
+  --bs-table-hover-bg: var(--surface-muted);
+}
+
+.dark .form-control,
+.dark .form-select {
+  background-color: var(--card-background-color);
+  border-color: var(--border-color);
+  color: var(--primary-text-color);
+}
+
+.dark .form-control::placeholder {
+  color: var(--muted-text-color);
+}
+
+/* Table and modal headers painted with the text colour: keep them dark. */
+.dark .bg-\[var\(--primary-text-color\)\] {
+  background-color: var(--surface-muted) !important;
+}

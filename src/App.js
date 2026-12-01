@@ -1,5 +1,5 @@
 import './App.css';
-import AppRoutes from './routes/appRoutes/appRoutes';
+import AppRoutes from './routes/appRoutes';
 
 // React Query setup for data fetching and caching
 import {
@@ -8,17 +8,18 @@ import {
 } from '@tanstack/react-query';
 
 // Global state/context providers for app-wide data
-import { ProductProvider } from './admin/context/product/productContext';
-import { MyContextProvider } from './admin/context/themeContext/themeContext';
-import { PageTitleProvider } from './admin/context/pageTitle/PageTitleContext';
-import { AuthProvider } from './admin/context/auth/authContext';
+import { ProductProvider } from './modules/products/context/productContext';
+import { MyContextProvider } from './context/theme/themeContext';
+import MuiThemeBridge from './theme/MuiThemeBridge';
+import { PageTitleProvider } from './context/pageTitle/PageTitleContext';
+import { AuthProvider } from './context/auth/authContext';
 
 // Toast notifications
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { FilterProvider } from './admin/context/product/FilterContext';
-import { NewOrderProvider } from './admin/context/snackbar/NewOrderContext';
-import Snackbar from './admin/components/snackBar/Snackbar';
+import { FilterProvider } from './modules/products/context/FilterContext';
+import { NewOrderProvider } from './context/snackbar/NewOrderContext';
+import Snackbar from './components/ui/Snackbar';
 
 function App() {
   const queryClient = new QueryClient(); // Initializes React Query client
@@ -31,6 +32,7 @@ function App() {
       <QueryClientProvider client={queryClient}>
         {/* Theme / UI Context */}
         <MyContextProvider>
+          <MuiThemeBridge>
           {/* Product-related state */}
           <ProductProvider>
             {/* Page title context */}
@@ -53,6 +55,7 @@ function App() {
               </AuthProvider>
             </PageTitleProvider>
           </ProductProvider>
+          </MuiThemeBridge>
         </MyContextProvider>
       </QueryClientProvider>
     </div>
