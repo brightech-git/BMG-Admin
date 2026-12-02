@@ -1,246 +1,196 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { useGetAllFilterContents ,useDeleteFilterContent } from '../../../hooks/useFilterContent';
-import 'animate.css';
-import BannerTable from '../../../components/ui/DataTable';
+// Manage filter content: the list, with add / edit in a right-side drawer.
+import { useMemo, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { Pencil, Plus, SlidersHorizontal, Trash2, TriangleAlert } from 'lucide-react';
+import { useGetAllFilterContents, useDeleteFilterContent } from '../../../hooks/useFilterContent';
+import AdvancedTable from '../../../components/ui/ResponsiveTable';
+import { Button } from '../../../components/ui/Button';
+import { Badge } from '../../../components/ui/Badge';
+import { Modal } from '../../../components/ui/Modal';
+import { Toast } from '../../../components/ui/Toast';
+import { FormPage, SearchInput, SelectInput } from '../../../components/form';
+import FilterContentForm from '../components/FilterContentForm';
 
+const displayValueOf = (c) => {
+    if (c.isRange) {
+        const step = c.step ? ` (Step ${c.step})` : '';
+        return `${c.min ?? '?'} – ${c.max ?? '?'}${step}`;
+    }
+    return c.filterValue || '—';
+};
 
 const ManageFilterContent = () => {
-    const navigate = useNavigate();
-    const { data: filterContentsData, isLoading, error, refetch } = useGetAllFilterContents();
-    const { mutate: deleteFilterContent } = useDeleteFilterContent();
+    const { data, isLoading, isError, error, refetch } = useGetAllFilterContents();
+    const deleteMutation = useDeleteFilterContent();
 
-    const [searchQuery, setSearchQuery] = useState('');
-    const [successMessage, setSuccessMessage] = useState('');
+    const [search, setSearch] = useState('');
+    const [keyFilter, setKeyFilter] = useState('');
+    const [drawer, setDrawer] = useState({ open: false, row: null });
+    const [toDelete, setToDelete] = useState(null);
+    const [toast, setToast] = useState(null);
 
-    // Get filter contents
-    const filterContents = useMemo(() => {
-        if (!filterContentsData || !Array.isArray(filterContentsData.filters)) {
-            return [];
-        }
-        return filterContentsData.filters;
-    }, [filterContentsData]);
+    const contents = useMemo(() => (Array.isArray(data?.filters) ? data.filters : Array.isArray(data?.data) ? data.data : []), [data]);
 
+    const keyOptions = useMemo(() => {
+        const keys = [...new Set(contents.map((c) => c.filterKey).filter(Boolean))].sort();
+        return [{ value: '', label: 'All Keys' }, ...keys.map((k) => ({ value: k, label: k }))];
+    }, [contents]);
 
-    const handleRefresh = () => {
-        refetch();
-        setSearchQuery('');
-    };
+    const rows = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return contents
+            .filter((c) => !keyFilter || c.filterKey === keyFilter)
+            .filter((c) => !q || [c.filterKey, c.filterTitle, c.filterValue].some((v) => String(v ?? '').toLowerCase().includes(q)))
+            .map((c, i) => ({ ...c, sno: i + 1, displayValue: displayValueOf(c) }));
+    }, [contents, search, keyFilter]);
 
-    const handleDelete = (id) => {
-        if (window.confirm('Are you sure you want to delete this filter content?')) {
-            deleteFilterContent(id, {
-                onSuccess: () => {
-                    setSuccessMessage('Filter content deleted successfully!');
-                    setTimeout(() => setSuccessMessage(''), 3000);
-                    refetch();
-                },
-                onError: () => {
-                    setSuccessMessage('Failed to delete filter content');
-                    setTimeout(() => setSuccessMessage(''), 3000);
-                },
-            });
-        }
-    };
+    const activeCount = contents.filter((c) => c.isActive).length;
 
-    const handleAdd = () => {
-        navigate('/admin/filter/add');
-    };
-
-    const handleEdit = (content) => {
-   
-        navigate('/admin/filter/add', {
-            state: {
-                mode: 'edit',
-                filterData: content
-            }
+    const confirmDelete = () => {
+        if (!toDelete) return;
+        deleteMutation.mutate(toDelete.id, {
+            onSuccess: () => {
+                setToast({ type: 'success', message: 'Filter Content Deleted.' });
+                setToDelete(null);
+                refetch();
+            },
+            onError: () => {
+                setToast({ type: 'error', message: 'Could Not Delete The Filter Content.' });
+                setToDelete(null);
+            },
         });
     };
-
-    // Determine if a content is range type
-    // const isRangeType = (content) => {
-    //     return content?.min > 0 || content?.max > 0;
-    // };
-
-    // Get display value based on type
-    const getDisplayValue = (content) => {
-        if (content.isRange) {
-            const min = content.min ?? '?';
-            const max = content.max ?? '?';
-            const step = content.step ? ` (step: ${content.step})` : '';
-            return `${min} - ${max}${step}`;
-        }
-        return content.filterValue || '-';
-    };
-
-  
-    // Prepare table data from API response
-    const tableData = useMemo(() => {
-        return filterContents.map((content, idx) => {
-
-            return {
-                sno: idx + 1,
-                id: content.id,
-                filterTitle: content.filterTitle,
-                filterValue:content.filterValue,
-                filterId: content.filterId,
-                filterKey:content.filterKey,
-                displayValue: getDisplayValue(content),
-                isRange: content.isRange,
-                active: content.isActive,
-                displayOrder: content.displayOrder,
-                // Store full content object for actions
-                _filterData: content
-            };
-        });
-    }, [filterContents]);
 
     const headers = [
-        { key: 'sno', label: 'S.No', width: '60px' },
-        { key: 'filterKey', label: 'Filter Key', align: 'left' },
-        { key: 'filterTitle', label: 'Filter Title', align: 'left' },
-        { key: 'displayValue', label: 'Value / Range', align: 'left' },
-        { key: 'displayOrder', label: 'Order', align: 'center', width: '70px' },
-        { key: 'active', label: 'Status', align: 'center', width: '80px' },
-        { key: 'actions', label: 'Actions', align: 'center', width: '100px' },
+        { key: 'sno', label: 'S.No', align: 'center' },
+        { key: 'filterKey', label: 'Filter Key' },
+        { key: 'filterTitle', label: 'Filter Title' },
+        { key: 'displayValue', label: 'Value / Range' },
+        { key: 'displayOrder', label: 'Order', align: 'center' },
+        { key: 'isActive', label: 'Status', align: 'center' },
+        { key: 'actions', label: 'Actions', align: 'center' },
     ];
 
-    if (error) {
-        return (
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="p-4 animate__animated animate__shakeX"
-            >
-                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-                    Failed to load filter contents. Please try again.
-                </div>
-                <button
-                    onClick={() => refetch()}
-                    className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors animate__animated animate__pulse"
-                >
-                    Retry
-                </button>
-            </motion.div>
-        );
-    }
+    const renderCell = (key, row) => {
+        switch (key) {
+            case 'sno':
+                return <span className="text-mutedText">{row.sno}</span>;
+            case 'filterKey':
+                return <span className="font-mono text-secondaryText">{row.filterKey || '—'}</span>;
+            case 'filterTitle':
+                return <span className="block max-w-[260px] truncate font-medium" title={row.filterTitle}>{row.filterTitle || '—'}</span>;
+            case 'displayValue':
+                return (
+                    <span className="inline-flex max-w-[280px] items-center gap-1.5">
+                        {row.isRange && <Badge tone="info">Range</Badge>}
+                        <span className="truncate" title={row.displayValue}>{row.displayValue}</span>
+                    </span>
+                );
+            case 'isActive':
+                return row.isActive ? <Badge tone="success" dot>Active</Badge> : <Badge tone="neutral" dot>Inactive</Badge>;
+            case 'actions':
+                return (
+                    <div className="flex items-center justify-center gap-1">
+                        <Button variant="ghost" size="icon" title="Edit" aria-label="Edit" onClick={() => setDrawer({ open: true, row })} icon={<Pencil className="h-4 w-4" />} />
+                        <Button variant="danger-ghost" size="icon" title="Delete" aria-label="Delete" onClick={() => setToDelete(row)} icon={<Trash2 className="h-4 w-4" />} />
+                    </div>
+                );
+            default:
+                return row[key] ?? '—';
+        }
+    };
 
     return (
-        <div className="p-2">
-            {/* Success Message */}
-            {successMessage && (
-                <motion.div
-                    initial={{ opacity: 0, y: -20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className={`mb-2 p-2 rounded-lg ${successMessage.includes('Failed')
-                        ? 'bg-red-50 text-red-700 border border-red-200'
-                        : 'bg-green-50 text-green-700 border border-green-200'
-                        } animate__animated animate__fadeInDown`}
-                >
-                    {successMessage}
-                </motion.div>
-            )}
+        <FormPage
+            title="Manage Filter Content"
+            subtitle="The Values Customers Pick Under Each Filter On The Products Page."
+            icon={SlidersHorizontal}
+            badge={
+                <>
+                    <Badge tone="primary">{contents.length} Values</Badge>
+                    <Badge tone="success">{activeCount} Active</Badge>
+                </>
+            }
+            actions={
+                <Button size="sm" onClick={() => setDrawer({ open: true, row: null })} icon={<Plus className="h-4 w-4" />}>
+                    Add Filter Content
+                </Button>
+            }
+            className="!max-w-none"
+        >
+            <AnimatePresence>{toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}</AnimatePresence>
 
-            {/* BannerTable Component */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-            >
-                <BannerTable
-                    title="Manage Filter Contents"
-                    description={`${filterContents.length} filter content${filterContents.length !== 1 ? 's' : ''} available`}
-                    button='Add Filter Content'
-                    onClick={handleAdd}
-                    onRefresh={handleRefresh}
-                    searchQuery={searchQuery}
-                    onSearchChange={setSearchQuery}
-                    searchPlaceholder="Search by title, key, or value..."
+            <section className="rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                <div className="mb-[12px] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                        <h2 className="m-0 text-sm font-semibold text-primaryText">Filter Values</h2>
+                        <p className="m-0 mt-0.5 text-xs text-mutedText">
+                            {rows.length === contents.length ? `${contents.length} Values` : `Showing ${rows.length} Of ${contents.length}`}
+                        </p>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                        <SelectInput options={keyOptions} value={keyFilter} onChange={setKeyFilter} className="sm:w-[180px]" aria-label="Filter Key" />
+                        <SearchInput value={search} onChange={setSearch} placeholder="Search Key, Title Or Value" className="w-full sm:w-[260px]" />
+                    </div>
+                </div>
+                <AdvancedTable
                     headers={headers}
-                    data={tableData}
-                    loading={isLoading}
-                    emptyMessage="No filter contents found. Add your first filter content to get started."
-                    renderCell={(key, row) => {
-                        // Status column (Active)
-
-                      
-                        if (key === "active") {
-                            return row[key] === true ? (
-                                <span className="px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs font-medium">
-                                    Active
-                                </span>
-                            ) : (
-                                <span className="px-2 py-1 bg-red-100 text-red-800 rounded-full text-xs font-medium">
-                                    Inactive
-                                </span>
-                            );
-                        }
-
-                        // Input Used column
-                        if (key === "used") {
-                            return row[key] === true ? (
-                                <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-medium">
-                                    Yes
-                                </span>
-                            ) : (
-                                <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-xs font-medium">
-                                    No
-                                </span>
-                            );
-                        }
-
-                        // Display Value with range indicator
-                        if (key === "displayValue") {
-                            return (
-                                <div className="flex items-center gap-2">
-                                    {row.isRange && (
-                                        <span className="px-1.5 py-0.5 bg-purple-100 text-purple-800 rounded text-[10px] font-medium">
-                                            Range
-                                        </span>
-                                    )}
-                                    <span className="text-gray-800">{row[key]}</span>
-                                </div>
-                            );
-                        }
-
-                        // Display Order
-                        if (key === "displayOrder") {
-                            return (
-                                <span className="px-2 py-1 bg-gray-100 rounded-md text-xs font-medium">
-                                    {row[key]}
-                                </span>
-                            );
-                        }
-
-                        // Actions column
-                        if (key === 'actions') {
-                            return (
-                                <div className="flex gap-2 justify-center animate__animated animate__fadeIn">
-                                    <button
-                                        onClick={() => handleEdit(row._filterData)}
-                                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors text-sm flex items-center gap-1 hover:scale-110 transform duration-200"
-                                        title="Edit Filter Content"
-                                    >
-                                        <span className="text-lg">✏️</span>
-                                    </button>
-                                    <button
-                                        onClick={() => handleDelete(row.id)}
-                                        className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors text-sm flex items-center gap-1 hover:scale-110 transform duration-200"
-                                        title="Delete Filter Content"
-                                    >
-                                        <span className="text-lg">🗑️</span>
-                                    </button>
-                                </div>
-                            );
-                        }
-
-                        // Default rendering
-                        return <span className="text-gray-800">{row[key]}</span>;
-                    }}
+                    data={rows}
+                    isLoading={isLoading}
+                    isError={isError}
+                    error={error}
+                    onRetry={refetch}
+                    renderCell={renderCell}
+                    actionColumn="actions"
+                    emptyMessage={search || keyFilter ? 'No Values Match.' : 'No Filter Content Yet.'}
                 />
-            </motion.div>
-        </div>
+            </section>
+
+            <FilterContentForm
+                variant="drawer"
+                open={drawer.open}
+                initialData={drawer.row}
+                onClose={() => setDrawer((d) => ({ ...d, open: false }))}
+                onSaved={(msg) => {
+                    refetch();
+                    // Edits close the drawer; adds keep it open for the next value.
+                    if (drawer.row) {
+                        setDrawer((d) => ({ ...d, open: false }));
+                        setToast({ type: 'success', message: msg });
+                    }
+                }}
+            />
+
+            <Modal
+                open={!!toDelete}
+                onClose={() => !deleteMutation.isPending && setToDelete(null)}
+                dismissible={!deleteMutation.isPending}
+                size="sm"
+                title="Delete This Filter Value?"
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setToDelete(null)} disabled={deleteMutation.isPending}>
+                            Cancel
+                        </Button>
+                        <Button variant="danger" size="sm" autoFocus loading={deleteMutation.isPending} onClick={confirmDelete} icon={<Trash2 className="h-3.5 w-3.5" />}>
+                            Delete
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="flex items-start gap-[12px]">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--error-color)_12%,transparent)] text-[var(--error-color)]">
+                        <TriangleAlert className="h-4 w-4" />
+                    </span>
+                    <div className="text-sm">
+                        <p className="m-0 font-medium text-primaryText">
+                            {toDelete?.filterKey} → {toDelete?.filterTitle}
+                        </p>
+                        <p className="m-0 mt-1 text-xs text-mutedText">It Is Removed From The Filter List. This Cannot Be Undone.</p>
+                    </div>
+                </div>
+            </Modal>
+        </FormPage>
     );
 };
 

@@ -17,19 +17,30 @@ export const getAllOrders = (page, size) =>{
 
       
 
-      // 🔹 2. Update Order Status
-export const updateStatus = (payload) =>{
-      try{
-            const res = axiosInstance.post("/order/update-status", payload);
-            return res;
+// Update order status. Sent as form-data: orderId, newStatus, remarks, and optional images / videos
+// (each file appended under the same key). onUploadProgress(0..100) reports the upload.
+// An older server that only takes JSON answers 415; then it is sent again as JSON when there is no media.
+export const updateStatus = async ({ orderId, newStatus, remarks, images = [], videos = [] }, { onUploadProgress } = {}) => {
+      const form = new FormData();
+      form.append("orderId", orderId);
+      form.append("newStatus", newStatus);
+      if (remarks) form.append("remarks", remarks);
+      images.forEach((f) => form.append("images", f, f.name));
+      videos.forEach((f) => form.append("videos", f, f.name));
+      try {
+            return await axiosInstance.post("/order/update-status", form, {
+                  onUploadProgress: onUploadProgress
+                        ? (e) => e.total && onUploadProgress(Math.round((e.loaded / e.total) * 100))
+                        : undefined,
+            });
+      } catch (err) {
+            if (err?.response?.status === 415 && !images.length && !videos.length) {
+                  return axiosInstance.post("/order/update-status", { orderId, newStatus, remarks });
+            }
+            const data = err?.response?.data;
+            throw new Error(data?.error || data?.message || err.message || "Could Not Update The Status.");
       }
-      catch(err){
-            console.error("Error updating order status:", err);
-            throw err;
-      }
-}
-          
-
+};
 
             export const getOrdersByStatus =  (status, page, size, searchTerm) =>{
                   try{

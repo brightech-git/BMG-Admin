@@ -5,7 +5,8 @@ import { useAuth } from '../context/auth/authContext';
 import ProtectedRoute from './ProtectedRoute';
 import LoginPage from '../modules/auth/pages/loginPage';
 import Sidebar from '../components/layout/Sidebar';
-import MainContent from '../modules/dashboard/pages/Dashboard';
+import HomeGate from '../modules/home/HomeGate';
+import KeyboardShortcuts from '../shortcuts/KeyboardShortcuts';
 import EmployeeProfile from '../modules/profile/pages/EmployeeProfilePage';
 import ManageProduct from '../modules/products/pages/manageProducts';
 import AddVideos from '../modules/videos/pages/addVideo';
@@ -72,7 +73,6 @@ import AddFilterSetting from '../modules/settings/pages/filter/AddFilterSettings
 import ManageBannerSettings from '../modules/settings/pages/banner/ManageBannerSettings';
 
 
-import './AdminRoutes.css';
 import ManageFilters from '../modules/settings/pages/filter/ManageFilterSettings';
 import ManageFilterSettings from '../modules/settings/pages/filter/ManageFilterSettings';
 
@@ -92,6 +92,7 @@ import AddComboProducts from '../modules/settings/pages/combo/AddComboProducts';
 
 import AdminLayout from './AdminLayout';
 import ManageCombo from '../modules/settings/pages/combo/ManageComboProducts';
+import PrinterSetup from '../modules/printing/pages/PrinterSetup';
 
 
 const AdminRoutes = () => {
@@ -123,8 +124,9 @@ const AdminRoutes = () => {
     }
 
     return (
-        <div className=''>
+        <div>
             <GlobalSnackbar /> {/* only once in layout */}
+            <KeyboardShortcuts />
             <NewAdminHeader
                 toggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
                 isSidebarOpen={isSidebarOpen}
@@ -136,7 +138,7 @@ const AdminRoutes = () => {
                 />
                 {/* Sidebar is 68px collapsed / 264px pinned open, plus 8px gaps each side */}
                 <main
-                    className="as-main mt-[60px]"
+                    className="as-main mt-[65px] p-1 sm:p-2"
                     style={{ marginLeft: isMobile ? 0 : isSidebarOpen ? 280 : 84 }}
                 >
                     {/* <main className={`${isSidebarOpen ? 'ml-[60px]' : 'ml-[60px]'} mt-[45px] p-2`}> */}
@@ -144,7 +146,7 @@ const AdminRoutes = () => {
 
                         <Routes>
                             <Route element={<AdminLayout path={path} />} >
-                                <Route path="/" element={<ProtectedRoute ><MainContent /></ProtectedRoute>} />
+                                <Route path="/" element={<ProtectedRoute ><HomeGate /></ProtectedRoute>} />
 
                                 {/*---------------------------PRODUCT MANAGEMENT------------------------*/}
 
@@ -265,6 +267,7 @@ const AdminRoutes = () => {
 
                                 <Route path='combo/add' element={<AddComboProducts />} />
                                 <Route path='combo/manage' element={<ManageCombo />} />
+                                <Route path="printer/setup" element={<ProtectedRoute><PrinterSetup /></ProtectedRoute>} />
 
                                 
 

@@ -10,7 +10,8 @@ export function useCombo(){
 export function useUpdateCombo(){
     return useMutation({
         mutationKey : ["combos"],
-        mutationFn : (id,payload)=> updateCombo({id:id , payload:payload}), 
+        // Called with { comboId, ...payload }; PUT /combos/{comboId} with the rest as the body.
+        mutationFn : ({ comboId, ...payload })=> updateCombo({ id: comboId, payload }),
     })
 }
 

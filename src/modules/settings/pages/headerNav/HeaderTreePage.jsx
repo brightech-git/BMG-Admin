@@ -9,7 +9,7 @@ import {
 const HeaderTreePage = () => (
     <NavigationTreeMaster
         title="Header Management"
-        description="Build and manage navigation header menus"
+        description="Build And Manage The Website's Header Menus"
         useGetAll={useGetAllHeaders}
         useCreate={useCreateHeader}
         useUpdate={useUpdateHeader}

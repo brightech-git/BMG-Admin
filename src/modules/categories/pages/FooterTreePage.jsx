@@ -9,7 +9,7 @@ import {
 const FooterTreePage = () => (
     <NavigationTreeMaster
         title="Footer Management"
-        description="Build and manage navigation footer menus"
+        description="Build And Manage The Website's Footer Menus"
         useGetAll={useGetAllFooters}
         useCreate={useCreateFooter}
         useUpdate={useUpdateFooter}

@@ -1,226 +1,132 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import ComboBox from '../../../components/ui/ComboBoxField';
+// Role Transaction: pick a role, tick the pages it can open, and save.
+// Pages the role already has are ticked and locked in the tree; they are switched off or removed in the table.
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { ChevronDown, ChevronRight, FileText, KeyRound, Layers, LayoutGrid, RotateCcw, Save, Shield, Trash2, TriangleAlert } from 'lucide-react';
 import { useRoleMaster } from '../hooks/useRoleMaster';
 import { useRolePermissionView } from '../hooks/useRolePermission';
 import { useRoleTransaction } from '../hooks/useRoleTransaction';
+import { titleOf } from '../utils/menuTitles';
 import AdvancedTable from '../../../components/ui/ResponsiveTable';
-import {
-    ShieldCheck, ChevronDown, ChevronRight, Loader2, Plus, Save,
-    CheckCircle2, XCircle, X, Trash2, ClipboardList, AlertCircle, Eye,
-} from 'lucide-react';
+import { Button } from '../../../components/ui/Button';
+import { Badge } from '../../../components/ui/Badge';
+import { Modal } from '../../../components/ui/Modal';
+import { Toast } from '../../../components/ui/Toast';
+import { FormField, FormPage, SearchInput, SearchSelect, ToggleField } from '../../../components/form';
+import { cn } from '../../../utils/cn';
 
-// ── Tiny Badge ───────────────────────────────────────────────────────────────
-const Badge = ({ children, color = 'blue' }) => {
-    const map = {
-        blue:   'bg-blue-50 text-blue-600 border border-blue-100',
-        green:  'bg-green-50 text-green-600 border border-green-100',
-        orange: 'bg-orange-50 text-orange-600 border border-orange-100',
-        gray:   'bg-gray-100 text-gray-500 border border-gray-200',
-    };
-    return (
-        <span className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full ${map[color]}`}>
-            {children}
-        </span>
-    );
-};
+const listOf = (res) => (Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []);
+const isOn = (v) => v === true || v === 'Y' || v === 'y';
 
-// ── Indeterminate checkbox helper ─────────────────────────────────────────────
-const IndeterminateCheckbox = ({ checked, indeterminate, onChange, className }) => (
+const Check = ({ checked, indeterminate, disabled, onChange, label }) => (
     <input
         type="checkbox"
+        aria-label={label}
+        className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--primary-color)] disabled:cursor-not-allowed"
         checked={checked}
-        ref={(el) => { if (el) el.indeterminate = indeterminate; }}
+        disabled={disabled}
+        ref={(el) => el && (el.indeterminate = !!indeterminate)}
         onChange={onChange}
-        className={`w-4 h-4 accent-orange-600 shrink-0 ${className ?? ''}`}
     />
 );
 
-// ── Permission Tree ───────────────────────────────────────────────────────────
-const PermissionTree = ({ records = [], selected = [], onChange, disabled = false }) => {
-    const [expandedModules, setExpandedModules] = useState({});
-    const [expandedSubs, setExpandedSubs] = useState({});
+// ── Permission tree ─────────────────────────────────────────────────────────
+// selected: new ticks. saved: content ids the role already has (ticked and locked).
+const PermissionTree = ({ tree, selected, saved, onChange, disabled }) => {
+    const [open, setOpen] = useState({});
+    const flip = (k) => setOpen((p) => ({ ...p, [k]: !p[k] }));
+    const has = (id) => selected.includes(id) || saved.has(id);
 
-    const toggleModule = (id) => setExpandedModules((p) => ({ ...p, [id]: !p[id] }));
-    const toggleSub = (id) => setExpandedSubs((p) => ({ ...p, [id]: !p[id] }));
-
-    const toggle = (id) => {
+    const toggleLeaf = (id) => {
+        if (disabled || saved.has(id)) return;
+        onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+    };
+    const toggleGroup = (ids) => {
         if (disabled) return;
-        onChange(
-            selected.includes(id)
-                ? selected.filter((x) => x !== id)
-                : [...selected, id]
-        );
+        const free = ids.filter((id) => !saved.has(id));
+        if (!free.length) return;
+        const allOn = free.every((id) => selected.includes(id));
+        onChange(allOn ? selected.filter((id) => !free.includes(id)) : [...new Set([...selected, ...free])]);
+    };
+    const groupState = (ids) => {
+        const n = ids.filter(has).length;
+        return { all: ids.length > 0 && n === ids.length, some: n > 0 && n < ids.length, n, locked: ids.every((id) => saved.has(id)) };
     };
 
-    // Collect all leaf ids under a node list
-    const collectIds = (items) =>
-        (items ?? []).flatMap((item) =>
-            item.moduleContent
-                ? collectIds(item.moduleContent)
-                : [item.id]
-        );
-
-    // Select/deselect all leaves under a module or submodule
-    const toggleGroup = (leafIds) => {
-        if (disabled) return;
-        const allSelected = leafIds.every((id) => selected.includes(id));
-        if (allSelected) {
-            onChange(selected.filter((id) => !leafIds.includes(id)));
-        } else {
-            onChange([...new Set([...selected, ...leafIds])]);
-        }
-    };
-
-    if (records.length === 0) {
+    const Leaf = ({ c }) => {
+        const isSaved = saved.has(c.id);
         return (
-            <div className="py-6 text-center text-xs text-gray-400">No permissions available</div>
+            <label
+                className={cn(
+                    'flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-sm',
+                    isSaved ? 'cursor-not-allowed text-mutedText' : 'cursor-pointer text-primaryText hover:bg-surface-muted',
+                    selected.includes(c.id) && 'bg-[var(--primary-soft)]'
+                )}
+            >
+                <Check checked={has(c.id)} disabled={disabled || isSaved} onChange={() => toggleLeaf(c.id)} label={titleOf(c.name)} />
+                <span className="min-w-0 flex-1 truncate" title={c.name}>{titleOf(c.name)}</span>
+                {isSaved && <Badge tone="success">Saved</Badge>}
+                {selected.includes(c.id) && <Badge tone="primary">New</Badge>}
+            </label>
         );
-    }
+    };
+
+    if (!tree.length) return <p className="m-0 py-[16px] text-center text-xs text-mutedText">No Pages Yet. Add Them In Role Permission.</p>;
 
     return (
-        <div className="space-y-1">
-            {records.map((module) => {
-                const hasSubMods = (module.subModulel ?? []).length > 0;
-                const hasContent = (module.moduleContent ?? []).length > 0;
-                const hasChildren = hasSubMods || hasContent;
-                const isOpen = !!expandedModules[module.id];
-
-                // All leaf ids for this module (for group select)
-                const allLeafIds = [
-                    ...(module.moduleContent ?? []).map((c) => c.id),
-                    ...(module.subModulel ?? []).flatMap((s) =>
-                        (s.moduleContent ?? []).map((c) => c.id)
-                    ),
-                ];
-                const allChecked = allLeafIds.length > 0 && allLeafIds.every((id) => selected.includes(id));
-                const someChecked = allLeafIds.some((id) => selected.includes(id));
-
+        <div className="space-y-2">
+            {tree.map((m) => {
+                const subs = m.subModulel ?? [];
+                const direct = m.moduleContent ?? [];
+                const ids = [...direct.map((c) => c.id), ...subs.flatMap((s) => (s.moduleContent ?? []).map((c) => c.id))];
+                const g = groupState(ids);
+                const isOpen = !!open[`m${m.id}`];
                 return (
-                    <div key={module.id} className="rounded-lg border border-gray-200 overflow-hidden">
-                        {/* Module row */}
-                        <div className="flex items-center gap-2 px-2.5 py-2 bg-gray-100/60">
-                            {/* Group checkbox */}
-                            {allLeafIds.length > 0 && (
-                                <input
-                                    type="checkbox"
-                                    checked={allChecked}
-                                    ref={(el) => el && (el.indeterminate = someChecked && !allChecked)}
-                                    onChange={() => toggleGroup(allLeafIds)}
-                                    disabled={disabled}
-                                    className="w-3.5 h-3.5 accent-orange-500 shrink-0 cursor-pointer"
-                                />
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => hasChildren && toggleModule(module.id)}
-                                className="flex-1 flex items-center gap-1.5 text-left min-w-0"
-                            >
-                                <span className="text-xs font-bold text-gray-700 capitalize truncate">
-                                    {module.name.replace(/-/g, ' ')}
+                    <div key={m.id} className="overflow-hidden rounded-xl border border-border">
+                        <div className="flex items-center gap-2 bg-surface-muted px-[12px] py-2">
+                            {ids.length > 0 && <Check checked={g.all} indeterminate={g.some} disabled={disabled || g.locked} onChange={() => toggleGroup(ids)} label={`All Of ${titleOf(m.name)}`} />}
+                            <button type="button" onClick={() => flip(`m${m.id}`)} className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left">
+                                <Layers className="h-4 w-4 shrink-0 text-[var(--primary-color)]" />
+                                <span className="min-w-0 flex-1 truncate text-sm font-medium text-primaryText">{titleOf(m.name)}</span>
+                                <span className="shrink-0 text-xs text-mutedText">
+                                    {g.n}/{ids.length}
                                 </span>
-                                {allLeafIds.length > 0 && (
-                                    <span className="text-[10px] text-gray-400 shrink-0">
-                                        ({allLeafIds.filter((id) => selected.includes(id)).length}/{allLeafIds.length})
-                                    </span>
-                                )}
-                                {hasChildren && (
-                                    <span className="ml-auto shrink-0 text-gray-400">
-                                        {isOpen
-                                            ? <ChevronDown className="w-3 h-3" />
-                                            : <ChevronRight className="w-3 h-3" />}
-                                    </span>
-                                )}
+                                {isOpen ? <ChevronDown className="h-4 w-4 shrink-0 text-mutedText" /> : <ChevronRight className="h-4 w-4 shrink-0 text-mutedText" />}
                             </button>
                         </div>
-
-                        {/* Expanded contents */}
                         {isOpen && (
-                            <div className="px-2 py-1.5 space-y-1 bg-white">
-
-                                {/* Sub-modules */}
-                                {(module.subModulel ?? []).map((sub) => {
-                                    const subLeafIds = (sub.moduleContent ?? []).map((c) => c.id);
-                                    const subAllChecked = subLeafIds.length > 0 && subLeafIds.every((id) => selected.includes(id));
-                                    const subSomeChecked = subLeafIds.some((id) => selected.includes(id));
-                                    const isSubOpen = !!expandedSubs[sub.id];
-
+                            <div className="space-y-1.5 bg-surface px-2 py-2">
+                                {subs.map((s) => {
+                                    const sIds = (s.moduleContent ?? []).map((c) => c.id);
+                                    const sg = groupState(sIds);
+                                    const sOpen = open[`s${s.id}`] ?? true;
                                     return (
-                                        <div key={sub.id} className="rounded-md border border-gray-100 overflow-hidden">
-                                            {/* Sub-module row */}
-                                            <div className="flex items-center gap-2 px-2.5 py-1.5 bg-green-50/50">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={subAllChecked}
-                                                    ref={(el) => el && (el.indeterminate = subSomeChecked && !subAllChecked)}
-                                                    onChange={() => toggleGroup(subLeafIds)}
-                                                    disabled={disabled}
-                                                    className="w-3.5 h-3.5 accent-green-600 shrink-0 cursor-pointer"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => toggleSub(sub.id)}
-                                                    className="flex-1 flex items-center gap-1.5 text-left min-w-0"
-                                                >
-                                                    <span className="text-xs font-semibold text-gray-600 capitalize truncate">
-                                                        {sub.name.replace(/-/g, ' ')}
+                                        <div key={s.id} className="overflow-hidden rounded-lg border border-border">
+                                            <div className="flex items-center gap-2 px-2 py-1.5">
+                                                {sIds.length > 0 && <Check checked={sg.all} indeterminate={sg.some} disabled={disabled || sg.locked} onChange={() => toggleGroup(sIds)} label={`All Of ${titleOf(s.name)}`} />}
+                                                <button type="button" onClick={() => flip(`s${s.id}`)} className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left">
+                                                    <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-mutedText" />
+                                                    <span className="min-w-0 flex-1 truncate text-sm text-secondaryText">{titleOf(s.name)}</span>
+                                                    <span className="shrink-0 text-xs text-mutedText">
+                                                        {sg.n}/{sIds.length}
                                                     </span>
-                                                    <span className="text-[10px] text-gray-400 shrink-0">
-                                                        ({subLeafIds.filter((id) => selected.includes(id)).length}/{subLeafIds.length})
-                                                    </span>
-                                                    <span className="ml-auto shrink-0 text-gray-400">
-                                                        {isSubOpen
-                                                            ? <ChevronDown className="w-3 h-3" />
-                                                            : <ChevronRight className="w-3 h-3" />}
-                                                    </span>
+                                                    {sOpen ? <ChevronDown className="h-4 w-4 shrink-0 text-mutedText" /> : <ChevronRight className="h-4 w-4 shrink-0 text-mutedText" />}
                                                 </button>
                                             </div>
-
-                                            {/* Sub-module leaves */}
-                                            {isSubOpen && (
-                                                <div className="px-2.5 py-1.5 grid grid-cols-1 gap-0.5">
-                                                    {(sub.moduleContent ?? []).map((leaf) => (
-                                                        <label
-                                                            key={leaf.id}
-                                                            className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors
-                                                                ${selected.includes(leaf.id) ? 'bg-orange-50' : 'hover:bg-gray-50'}`}
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={selected.includes(leaf.id)}
-                                                                onChange={() => toggle(leaf.id)}
-                                                                disabled={disabled}
-                                                                className="w-3.5 h-3.5 accent-orange-500 shrink-0"
-                                                            />
-                                                            <span className="text-xs text-gray-700 capitalize truncate">
-                                                                {leaf.name.replace(/-/g, ' ')}
-                                                            </span>
-                                                        </label>
-                                                    ))}
+                                            {sOpen && sIds.length > 0 && (
+                                                <div className="grid gap-0.5 border-t border-border px-1 py-1">
+                                                    {(s.moduleContent ?? []).map((c) => <Leaf key={c.id} c={c} />)}
                                                 </div>
                                             )}
                                         </div>
                                     );
                                 })}
-
-                                {/* Direct module content (no sub-module) */}
-                                {(module.moduleContent ?? []).map((leaf) => (
-                                    <label
-                                        key={leaf.id}
-                                        className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors
-                                            ${selected.includes(leaf.id) ? 'bg-orange-50' : 'hover:bg-gray-50'}`}
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={selected.includes(leaf.id)}
-                                            onChange={() => toggle(leaf.id)}
-                                            disabled={disabled}
-                                            className="w-3.5 h-3.5 accent-orange-500 shrink-0"
-                                        />
-                                        <span className="text-xs text-gray-700 capitalize truncate">
-                                            {leaf.name.replace(/-/g, ' ')}
-                                        </span>
-                                    </label>
-                                ))}
+                                {direct.length > 0 && (
+                                    <div className="grid gap-0.5">
+                                        {direct.map((c) => <Leaf key={c.id} c={c} />)}
+                                    </div>
+                                )}
+                                {!ids.length && <p className="m-0 px-2 py-1 text-xs text-mutedText">No Pages Under This Module.</p>}
                             </div>
                         )}
                     </div>
@@ -230,398 +136,276 @@ const PermissionTree = ({ records = [], selected = [], onChange, disabled = fals
     );
 };
 
-// ── Toast ────────────────────────────────────────────────────────────────────
-const Toast = ({ toast, onDismiss }) => {
-    useEffect(() => {
-        if (!toast) return;
-        const t = setTimeout(onDismiss, 4000);
-        return () => clearTimeout(t);
-    }, [toast, onDismiss]);
-
-    if (!toast) return null;
-    return (
-        <div className={`fixed top-5 right-5 z-[9999] flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border
-            ${toast.type === 'success' ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'}`}>
-            {toast.type === 'success'
-                ? <CheckCircle2 className="w-5 h-5 shrink-0" />
-                : <XCircle className="w-5 h-5 shrink-0" />}
-            <span className="text-sm font-medium">{toast.msg}</span>
-            <button onClick={onDismiss} className="ml-1 opacity-60 hover:opacity-100"><X className="w-4 h-4" /></button>
-        </div>
-    );
-};
-
-// ── Main Page ────────────────────────────────────────────────────────────────
+// ── Page ────────────────────────────────────────────────────────────────────
 const RoleTransactionPage = () => {
     const { getRoles } = useRoleMaster();
+    const viewQuery = useRolePermissionView();
 
-    const {data:rolesList} = getRoles;
-    const getAll = useRolePermissionView();
-    const getContents =getAll?.data || [];
+    const [roleId, setRoleId] = useState('');
+    const [selected, setSelected] = useState([]);
+    const [active, setActive] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [search, setSearch] = useState('');
+    const [toDelete, setToDelete] = useState(null);
+    const [togglingId, setTogglingId] = useState(null);
+    const [toast, setToast] = useState(null);
 
- 
+    const { create, getByRoleId, delete: deleteTran, toggle } = useRoleTransaction(roleId);
 
+    const roles = useMemo(() => listOf(getRoles.data), [getRoles.data]);
+    const roleOptions = roles.map((r) => ({ value: String(r.roleid), label: r.rolename }));
+    const role = roles.find((r) => String(r.roleid) === roleId) || null;
 
+    const tree = useMemo(() => listOf(viewQuery.data), [viewQuery.data]);
+    const records = useMemo(() => (roleId ? listOf(getByRoleId.data) : []), [roleId, getByRoleId.data]);
+    const saved = useMemo(() => new Set(records.map((r) => r.contentid)), [records]);
+    const totalPages = useMemo(() => tree.reduce((n, m) => n + (m.moduleContent ?? []).length + (m.subModulel ?? []).reduce((k, s) => k + (s.moduleContent ?? []).length, 0), 0), [tree]);
 
+    // content id -> where it sits in the tree, for the save payload.
+    const detailOf = useMemo(() => {
+        const map = {};
+        tree.forEach((m) => {
+            (m.moduleContent ?? []).forEach((c) => {
+                map[c.id] = { moduleid: m.id, modulename: m.name, submoduleid: null, submodulename: null, contentid: c.id, contentname: c.name };
+            });
+            (m.subModulel ?? []).forEach((s) =>
+                (s.moduleContent ?? []).forEach((c) => {
+                    map[c.id] = { moduleid: m.id, modulename: m.name, submoduleid: s.id, submodulename: s.name, contentid: c.id, contentname: c.name };
+                })
+            );
+        });
+        return map;
+    }, [tree]);
 
-    const [viewRoleId, setViewRoleId] = useState('');
-    const [viewRoleName, setViewRoleName] = useState('');
+    useEffect(() => {
+        setSelected([]);
+        setSearch('');
+    }, [roleId]);
 
-    const { create, getByRoleId } = useRoleTransaction(viewRoleId);
-    const existingRecords = getByRoleId.data ?? [];
-
-    console.log(existingRecords,getByRoleId.data, viewRoleId,'existingRecords');
-
-    const existingContentIds = useMemo(
-        () => new Set(existingRecords.map((r) => r.contentid)),
-        [existingRecords]
-    );
-
-    const [form, setForm] = useState({
-        roleId: '', roleName: '', isActive: true, selectedPermissions: [],
-    });
-
-    const [staged, setStaged]       = useState([]);
-    const [submitting, setSubmitting] = useState(false);
-    const [toast, setToast]         = useState(null);
-
-    const roleOptions = useMemo(() => {
-        const roles = rolesList?.data ?? [];
-
-        return roles?.map((r) => ({
-            value: r.roleid,
-            label: r.rolename ,
-        }));
-    }, [getRoles.data]);
-
-    const contentRecords = getContents ?? [];
-    const canAddRow = form.roleId && form.selectedPermissions.length > 0;
-
-    // Build id→label and id→full-detail lookups from the API data
-    const { contentLabelMap, contentDetailMap } = useMemo(() => {
-        const labelMap = {};
-        const detailMap = {};
-        for (const module of contentRecords) {
-            for (const item of module.moduleContent ?? []) {
-                labelMap[item.id] = item.name.replace(/-/g, ' ');
-                detailMap[item.id] = {
-                    moduleid: module.id,
-                    modulename: module.name,
-                    submoduleid: null,
-                    submodulename: null,
-                    contentid: item.id,
-                    contentname:   item.name,
-                };
-            }
-            for (const sub of module.subModulel ?? []) {
-                for (const item of sub.moduleContent ?? []) {
-                    labelMap[item.id] = item.name.replace(/-/g, ' ');
-                    detailMap[item.id] = {
-                       moduleid: module.id,
-                       modulename: module.name,
-                       submoduleid: sub.id,
-                       submodulename: sub.name,
-                       contentid: item.id,
-                       contentname:   item.name,
-                    };
-                }
-            }
+    const handleSave = async () => {
+        if (!role || !selected.length || saving) return;
+        const payload = selected
+            .filter((id) => detailOf[id] && !saved.has(id))
+            .map((id) => ({ roleid: Number(role.roleid), rolename: role.rolename, ...detailOf[id], active }));
+        if (!payload.length) return;
+        setSaving(true);
+        try {
+            await create.mutateAsync(payload);
+            setToast({ type: 'success', message: `${payload.length} Page${payload.length > 1 ? 's' : ''} Given To ${role.rolename}.` });
+            setSelected([]);
+        } catch (e) {
+            setToast({ type: 'error', message: e?.message || 'Could Not Save The Pages.' });
+        } finally {
+            setSaving(false);
         }
-        return { contentLabelMap: labelMap, contentDetailMap: detailMap };
-    }, [contentRecords]);
-
-    const handleRoleChange = (field, val, opt) =>
-        setForm((p) => ({ ...p, roleId: val, roleName: opt?.label ?? '' }));
-
-    const handlePermissionsChange = (newSel) =>
-        setForm((p) => ({ ...p, selectedPermissions: newSel }));
-
-    const handleAddRows = () => {
-        if (!canAddRow) return;
-        setStaged((p) => [...p, { ...form, _stageId: Date.now() }]);
-        setForm((p) => ({ ...p, selectedPermissions: [] }));
     };
 
-    const handleRemove = (stageId) =>
-        setStaged((p) => p.filter((r) => r._stageId !== stageId));
+    const handleToggle = (row) => {
+        setTogglingId(row.sno);
+        toggle.mutate(row.sno, {
+            onSuccess: () => setToast({ type: 'success', message: `${titleOf(row.contentname)} ${isOn(row.active) ? 'Switched Off' : 'Switched On'}.` }),
+            onError: (e) => setToast({ type: 'error', message: e?.message || 'Could Not Change The Status.' }),
+            onSettled: () => setTogglingId(null),
+        });
+    };
 
-    const handleSaveAll = async () => {
-        if (staged.length === 0) return;
-        setSubmitting(true);
-        try {
-            const allRecords = staged.flatMap((row) =>
-                row.selectedPermissions
-                    .filter((pid) => contentDetailMap[pid])
-                    .map((pid) => {
-                        const d = contentDetailMap[pid];
-                        return {
-                            roleid:        Number(row.roleId),
-                            rolename:      row.roleName,
-                            moduleid:      d.moduleid      ?? null,
-                            modulename:    d.modulename    ?? null,
-                            submoduleid:   d.submoduleid   ?? null,
-                            submodulename: d.submodulename ?? null,
-                            contentid:     d.contentid     ?? null,
-                            contentname:   d.contentname   ?? null,
-                            active:        row.isActive,
-                        };
-                    })
-            );
-            const newRecords = allRecords.filter(
-                (r) => !(String(r.roleid) === String(viewRoleId) && existingContentIds.has(r.contentid))
-            );
-            const skipped = allRecords.length - newRecords.length;
-            if (newRecords.length === 0) {
-                setToast({ type: 'error', msg: `All ${skipped} permission(s) already exist for this role.` });
-                return;
-            }
-            await create.mutateAsync(newRecords);
-            setToast({
-                type: 'success',
-                msg: `${newRecords.length} permission(s) saved.${skipped > 0 ? ` ${skipped} duplicate(s) skipped.` : ''}`,
-            });
-            setStaged([]);
-        } catch (e) {
-            setToast({ type: 'error', msg: e.message });
-        } finally {
-            setSubmitting(false);
+    const confirmDelete = () => {
+        if (!toDelete) return;
+        deleteTran.mutate(toDelete.sno, {
+            onSuccess: () => {
+                setToast({ type: 'success', message: 'Page Removed From The Role.' });
+                setToDelete(null);
+            },
+            onError: (e) => {
+                setToast({ type: 'error', message: e?.message || 'Could Not Remove The Page.' });
+                setToDelete(null);
+            },
+        });
+    };
+
+    const rows = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return records
+            .filter((r) => !q || [r.contentname, r.modulename, r.submodulename].some((v) => v && (titleOf(v).toLowerCase().includes(q) || v.toLowerCase().includes(q))))
+            .map((r, i) => ({ ...r, rowNo: i + 1 }));
+    }, [records, search]);
+    const activeCount = records.filter((r) => isOn(r.active)).length;
+
+    const headers = [
+        { key: 'rowNo', label: 'S.No', align: 'center' },
+        { key: 'contentname', label: 'Page' },
+        { key: 'modulename', label: 'Module' },
+        { key: 'submodulename', label: 'Sub Module' },
+        { key: 'active', label: 'Status', align: 'center' },
+        { key: 'actions', label: 'Actions', align: 'center' },
+    ];
+
+    const renderCell = (key, row) => {
+        switch (key) {
+            case 'rowNo':
+                return <span className="text-mutedText">{row.rowNo}</span>;
+            case 'contentname':
+                return <span className="block max-w-[220px] truncate font-medium" title={row.contentname}>{titleOf(row.contentname)}</span>;
+            case 'modulename':
+                return <Badge tone="primary">{titleOf(row.modulename)}</Badge>;
+            case 'submodulename':
+                return row.submodulename ? <Badge tone="info">{titleOf(row.submodulename)}</Badge> : <span className="text-mutedText">—</span>;
+            case 'active':
+                return (
+                    <button
+                        type="button"
+                        title={isOn(row.active) ? 'Click To Switch Off' : 'Click To Switch On'}
+                        disabled={togglingId === row.sno}
+                        onClick={() => handleToggle(row)}
+                        className="border-0 bg-transparent p-0 disabled:opacity-50"
+                    >
+                        {isOn(row.active) ? <Badge tone="success" dot>Active</Badge> : <Badge tone="neutral" dot>Inactive</Badge>}
+                    </button>
+                );
+            case 'actions':
+                return (
+                    <div className="flex justify-center">
+                        <Button variant="danger-ghost" size="icon" title="Remove" aria-label="Remove" onClick={() => setToDelete(row)} icon={<Trash2 className="h-4 w-4" />} />
+                    </div>
+                );
+            default:
+                return row[key] ?? '—';
         }
     };
 
     return (
-        <div className="bg-gray-50 p-2 ">
-            <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <FormPage
+            title="Role Transaction"
+            subtitle="Pick A Role And Tick The Pages It Can Open."
+            icon={KeyRound}
+            badge={
+                role ? (
+                    <>
+                        <Badge tone="primary">{records.length} Of {totalPages} Pages</Badge>
+                        <Badge tone="success">{activeCount} Active</Badge>
+                    </>
+                ) : (
+                    <Badge tone="neutral">{roles.length} Roles</Badge>
+                )
+            }
+            className="!max-w-none"
+        >
+            <AnimatePresence>{toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}</AnimatePresence>
 
-            <div className="max-w-7xl mx-auto space-y-3">
-                {/* Page header */}
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-2 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                  
-                        <div>
-                            <h1 className="text-base font-bold text-gray-900 m-0">Role Transaction</h1>
-                            <p className="text-xs text-gray-400 mt-0.5">Assign permissions to roles</p>
-                        </div>
-                    </div>
-                    <Badge color="blue">{existingRecords.length} Records</Badge>
+            <section className="rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                <div className="grid gap-[12px] sm:grid-cols-[minmax(0,320px)_1fr] sm:items-end">
+                    <FormField label="Role" htmlFor="rt-role" required>
+                        <SearchSelect
+                            id="rt-role"
+                            autoFocus
+                            options={roleOptions}
+                            value={roleId}
+                            onChange={(v) => setRoleId(v ? String(v) : '')}
+                            placeholder="Search Roles"
+                            emptyText="No Roles Found"
+                            loading={getRoles.isLoading}
+                            disabled={saving}
+                            icon={Shield}
+                        />
+                    </FormField>
+                    <p className="m-0 pb-2 text-xs text-mutedText">
+                        {role ? `${role.rolename} Has ${records.length} Page${records.length === 1 ? '' : 's'}. Tick More Below And Save.` : 'Pick A Role To See And Change Its Pages.'}
+                    </p>
                 </div>
+            </section>
 
-                <div className="flex gap-3 items-start">
-                    {/* ── Left: New Transaction form ────────────────────────── */}
-                    <div className="w-72 shrink-0 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        {/* Panel header */}
-                        <div className="flex items-center gap-2 px-4 py-2.5 bg-[var(--primary-color)]">
-                            <ShieldCheck className="w-4 h-4 text-white" />
-                            <span className="text-sm font-semibold text-white">New Transaction</span>
+            {role && (
+                <div className="grid gap-[16px] xl:grid-cols-[minmax(0,420px)_1fr]">
+                    <section className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                        <div className="mb-[12px] flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <h2 className="m-0 text-sm font-semibold text-primaryText">Give Pages</h2>
+                                <p className="m-0 mt-0.5 text-xs text-mutedText">Saved Pages Are Locked. Tick A Module To Take All Its Pages.</p>
+                            </div>
+                            {selected.length > 0 && <Badge tone="primary">{selected.length} New</Badge>}
                         </div>
-
-                        <div className="p-3 space-y-3">
-                            {/* Role combobox */}
-                            <div>
-                                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">
-                                    Role <span className="text-orange-500">*</span>
-                                </label>
-                                <ComboBox
-                                    field="roleId"
-                                    value={form.roleId}
-                                    displayValue={form.roleName}
-                                    onChange={handleRoleChange}
-                                    options={roleOptions}
-                                    placeholder="Select role..."
-                                    loading={getRoles.isLoading}
-                                    required
-                                />
-                            </div>
-
-                            {/* Active Permission toggle */}
-                            <label className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg border cursor-pointer transition-colors select-none
-                                ${form.isActive ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'}`}>
-                                <input
-                                    type="checkbox"
-                                    checked={form.isActive}
-                                    onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))}
-                                    className="w-4 h-4 accent-green-600 shrink-0"
-                                />
-                                <span className={`text-sm font-semibold ${form.isActive ? 'text-green-700' : 'text-gray-500'}`}>
-                                    Active Permission
-                                </span>
-                            </label>
-
-                            {/* Permissions tree */}
-                            <div>
-                                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1.5">
-                                    Permissions
-                                    {form.selectedPermissions.length > 0 && (
-                                        <span className="ml-1.5 normal-case font-semibold text-orange-500">
-                                            ({form.selectedPermissions.length} selected)
-                                        </span>
-                                    )}
-                                </label>
-
-                                {getContents?.isLoading ? (
-                                    <div className="py-10 flex items-center justify-center rounded-lg border border-gray-200 bg-gray-50">
-                                        <Loader2 className="w-5 h-5 animate-spin text-gray-300" />
-                                    </div>
-                                ) : (
-                                    <div className="rounded-lg border border-gray-200 bg-gray-50 px-2 py-2 max-h-80 overflow-y-auto">
-                                        <PermissionTree
-                                            records={contentRecords}
-                                            selected={form.selectedPermissions}
-                                            onChange={handlePermissionsChange}
-                                            disabled={false}
-                                        />
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Add Row(s) button */}
-                            <button
-                                type="button"
-                                onClick={handleAddRows}
-                                disabled={!canAddRow}
-                                className="w-full flex items-center justify-center gap-2 py-2 rounded-full
-                                           bg-gray-900 hover:bg-gray-800 text-white text-sm font-semibold
-                                           disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                            >
-                                <Plus className="w-4 h-4" />
-                                Add Row(s)
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* ── Right: Staged Transactions ────────────────────────── */}
-                    <div className="flex-1 min-w-0 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <div className="flex items-center justify-between px-2 py-2 border-b border-gray-100">
-                            <div className="flex items-center gap-2">
-                                <ClipboardList className="w-4 h-4 text-gray-400" />
-                                <span className="text-sm font-semibold text-gray-700">Staged Transactions</span>
-                                <Badge color={staged.length > 0 ? 'orange' : 'gray'}>{staged.length}</Badge>
-                            </div>
-                            {staged.length > 0 && (
-                                <button
-                                    onClick={handleSaveAll}
-                                    disabled={submitting}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700
-                                               text-white text-xs font-semibold rounded-lg disabled:opacity-60 transition-colors"
-                                >
-                                    {submitting
-                                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                        : <Save className="w-3.5 h-3.5" />}
-                                    Save All
-                                </button>
+                        <div className="max-h-[520px] min-h-0 flex-1 overflow-y-auto pr-0.5">
+                            {viewQuery.isLoading ? (
+                                <p className="m-0 py-[16px] text-center text-xs text-mutedText">Loading Pages…</p>
+                            ) : (
+                                <PermissionTree tree={tree} selected={selected} saved={saved} onChange={setSelected} disabled={saving || getByRoleId.isLoading} />
                             )}
                         </div>
-
-                        {staged.length === 0 ? (
-                            <div className="py-20 text-center space-y-2">
-                                <AlertCircle className="w-10 h-10 mx-auto text-gray-200" />
-                                <p className="text-sm text-gray-400">No rows added yet</p>
-                                <p className="text-xs text-gray-300">
-                                    Select a role and permissions, then click "Add Row(s)"
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-sm">
-                                    <thead>
-                                        <tr className="bg-gray-50">
-                                            {['#', 'Role', 'Status', 'Permissions', ''].map((h) => (
-                                                <th key={h} className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-gray-400">
-                                                    {h}
-                                                </th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-50">
-                                        {staged.map((row, i) => (
-                                            <tr key={row._stageId} className="hover:bg-gray-50/60 transition-colors">
-                                                <td className="px-4 py-3 text-gray-400 font-medium">{i + 1}</td>
-                                                <td className="px-4 py-3 font-semibold text-gray-800">{row.roleName}</td>
-                                                <td className="px-4 py-3">
-                                                    <span className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full
-                                                        ${row.isActive ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-500'}`}>
-                                                        <span className={`w-1.5 h-1.5 rounded-full ${row.isActive ? 'bg-green-500' : 'bg-red-400'}`} />
-                                                        {row.isActive ? 'Active' : 'Inactive'}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <div className="flex flex-wrap gap-1">
-                                                        {row.selectedPermissions.slice(0, 4).map((pid) => (
-                                                            <span key={pid}
-                                                                className="text-xs bg-orange-50 text-orange-600 border border-orange-100 px-2 py-0.5 rounded-full font-medium">
-                                                                {contentLabelMap[pid] ?? pid}
-                                                            </span>
-                                                        ))}
-                                                        {row.selectedPermissions.length > 4 && (
-                                                            <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">
-                                                                +{row.selectedPermissions.length - 4} more
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <button
-                                                        onClick={() => handleRemove(row._stageId)}
-                                                        className="p-1.5 rounded-lg bg-red-50 text-red-400 hover:bg-red-100 transition-colors"
-                                                    >
-                                                        <Trash2 className="w-3.5 h-3.5" />
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* ── Existing Records Viewer ─────────────────────────────── */}
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-100">
-                        <Eye className="w-4 h-4 text-gray-400" />
-                        <span className="text-sm font-semibold text-gray-700">Existing Records by Role</span>
-                        <div className="w-52 ml-auto">
-                            <ComboBox
-                                field="viewRoleId"
-                                value={viewRoleId}
-                                displayValue={viewRoleName}
-                                onChange={(_, val, opt) => { setViewRoleId(val); setViewRoleName(opt?.label ?? ''); }}
-                                options={roleOptions}
-                                placeholder="Select role..."
-                                loading={getRoles.isLoading}
+                        <div className="mt-[12px] space-y-2 border-t border-border pt-[12px]">
+                            <ToggleField
+                                label="Active"
+                                description={active ? 'The New Pages Work Right Away.' : 'The New Pages Are Saved Switched Off.'}
+                                checked={active}
+                                onChange={setActive}
+                                disabled={saving}
                             />
+                            <div className="flex justify-end gap-2">
+                                <Button variant="outline" size="sm" onClick={() => setSelected([])} disabled={saving || !selected.length} icon={<RotateCcw className="h-3.5 w-3.5" />}>
+                                    Clear
+                                </Button>
+                                <Button size="sm" onClick={handleSave} loading={saving} disabled={!selected.length} icon={<Save className="h-4 w-4" />}>
+                                    {saving ? 'Saving…' : selected.length ? `Save ${selected.length} Page${selected.length > 1 ? 's' : ''}` : 'Save Pages'}
+                                </Button>
+                            </div>
                         </div>
-                    </div>
-                    <AdvancedTable
-                        headers={[
-                            { key: 'sno',           label: 'SNO',        align: 'center' },
-                            { key: 'rolename',      label: 'Role' },
-                            { key: 'modulename',    label: 'Module' },
-                            { key: 'submodulename', label: 'Sub Module' },
-                            { key: 'contentname',   label: 'Content' },
-                            { key: 'active',        label: 'Status',     align: 'center' },
-                        ]}
-                        data={existingRecords}
-                        isLoading={getByRoleId.isLoading}
-                        isError={getByRoleId.isError}
-                        error={getByRoleId.error}
-                        maxHeight="350px"
-                        emptyMessage={viewRoleId ? 'No records found for this role' : 'Select a role to view records'}
-                        renderCell={(key, row) => {
-                            if (key === 'active') return (
-                                <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full
-                                    ${row.active ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-500'}`}>
-                                    <span className={`w-1.5 h-1.5 rounded-full ${row.active ? 'bg-green-500' : 'bg-red-400'}`} />
-                                    {row.active ? 'Active' : 'Inactive'}
-                                </span>
-                            );
-                            if (key === 'submodulename') return <span className="text-gray-400 italic">{row.submodulename ?? '—'}</span>;
-                            return row[key];
-                        }}
-                    />
+                    </section>
+
+                    <section className="min-w-0 rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                        <div className="mb-[12px] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0">
+                                <h2 className="m-0 flex items-center gap-1.5 text-sm font-semibold text-primaryText">
+                                    <FileText className="h-4 w-4 text-[var(--primary-color)]" />
+                                    Pages Of {role.rolename}
+                                </h2>
+                                <p className="m-0 mt-0.5 text-xs text-mutedText">Click A Status To Switch It On Or Off.</p>
+                            </div>
+                            <SearchInput value={search} onChange={setSearch} placeholder="Search Page Or Module" className="w-full sm:w-[240px]" />
+                        </div>
+                        <AdvancedTable
+                            headers={headers}
+                            data={rows}
+                            isLoading={getByRoleId.isLoading}
+                            isError={getByRoleId.isError}
+                            error={getByRoleId.error}
+                            onRetry={getByRoleId.refetch}
+                            renderCell={renderCell}
+                            actionColumn="actions"
+                            emptyMessage={search ? 'No Pages Match.' : 'This Role Has No Pages Yet.'}
+                        />
+                    </section>
                 </div>
-            </div>
-        </div>
+            )}
+
+            <Modal
+                open={!!toDelete}
+                onClose={() => !deleteTran.isPending && setToDelete(null)}
+                dismissible={!deleteTran.isPending}
+                size="sm"
+                title="Remove This Page From The Role?"
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setToDelete(null)} disabled={deleteTran.isPending}>
+                            Cancel
+                        </Button>
+                        <Button variant="danger" size="sm" autoFocus loading={deleteTran.isPending} onClick={confirmDelete} icon={<Trash2 className="h-3.5 w-3.5" />}>
+                            Remove
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="flex items-start gap-[12px]">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--error-color)_12%,transparent)] text-[var(--error-color)]">
+                        <TriangleAlert className="h-4 w-4" />
+                    </span>
+                    <div className="text-sm">
+                        <p className="m-0 font-medium text-primaryText">
+                            {toDelete && `${role?.rolename} → ${titleOf(toDelete.contentname)}`}
+                        </p>
+                        <p className="m-0 mt-1 text-xs text-mutedText">Users With This Role Can No Longer Open It. Switching It Off Keeps It For Later.</p>
+                    </div>
+                </div>
+            </Modal>
+        </FormPage>
     );
 };
 

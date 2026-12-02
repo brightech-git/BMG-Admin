@@ -1,20 +1,14 @@
-// components/common/DragDropMedia.jsx
-import React, { useState, useCallback, useRef, memo } from 'react';
-import * as LucideIcons from 'lucide-react';
+// Drop zone + sortable grid for product images or videos.
+// Choose, drop or paste (Ctrl+V, images only). Drag tiles to reorder; the first image is the cover.
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Clipboard, Film, ImagePlus, Plus, UploadCloud } from 'lucide-react';
 import MediaItem from './MediaItem';
 import { IMAGE_BASE_URL } from '../../../utils/media';
+import { cn } from '../../../utils/cn';
 
-const {
-    FileImage,
-    FileVideo,
-    Plus,
-    Trash2,
-} = LucideIcons;
+const LIMITS = { image: 200 * 1024, video: 10 * 1024 * 1024 };
+const sizeLabel = (type) => (type === 'image' ? '200 KB' : '10 MB');
 
-
-// -------------------------------------------------------------------------
-// Main DragDropMedia Component
-// -------------------------------------------------------------------------
 const DragDropMedia = memo(({
     items = [],
     onItemsChange,
@@ -22,198 +16,133 @@ const DragDropMedia = memo(({
     accept = 'image/jpeg,image/png,image/webp,video/mp4,video/mov,video/avi,video/webm',
     type = 'image',
     onDeleteExisting,
-    apiBase = IMAGE_BASE_URL, // Make configurable
-    showReorderInfo = true,
+    apiBase = IMAGE_BASE_URL,
+    pasteEnabled = type === 'image',
     className = '',
 }) => {
     const [isDragActive, setIsDragActive] = useState(false);
     const [draggedIndex, setDraggedIndex] = useState(null);
+    const [overIndex, setOverIndex] = useState(null);
+    const [problem, setProblem] = useState('');
     const fileInputRef = useRef(null);
     const dragSourceRef = useRef(null);
 
-    // Process dropped/selected files
     const processFiles = useCallback((files) => {
-        if (!files?.length) return;
-
-        // Define size limits
-        const MAX_IMAGE_SIZE = 200 * 1024; // 200KB
-        const MAX_VIDEO_SIZE = 10 * 1024 * 1024; // 10MB
-
-        const newItems = Array.from(files)
-            .filter(file => {
-                // Type validation
-                if (type === 'image') {
-                    return file.type.startsWith('image/');
-                } else {
-                    return file.type.startsWith('video/');
-                }
-            })
-            .filter(file => {
-                // Size validation
-                if (type === 'image') {
-                    return file.size <= MAX_IMAGE_SIZE;
-                } else {
-                    return file.size <= MAX_VIDEO_SIZE;
-                }
-            })
-            .map(file => ({
-                id: `${Date.now()}-${crypto.randomUUID?.() || Math.random()}-${file.name}`,
-                src: URL.createObjectURL(file),
-                alt: file.name,
-                file,
-                type,
-                isExisting: false,
-            }));
-
-        if (!newItems.length) {
-            alert(`Files too large. Max ${type === 'image' ? '200KB' : '10MB'} per file.`);
-            return;
-        }
-
-        onItemsChange([...items, ...newItems].slice(0, maxItems));
+        const list = Array.from(files || []);
+        if (!list.length) return;
+        const ofType = list.filter((f) => f.type.startsWith(`${type}/`));
+        const fits = ofType.filter((f) => f.size <= LIMITS[type]);
+        const msgs = [];
+        if (ofType.length < list.length) msgs.push(`${list.length - ofType.length} File(s) Skipped: Not ${type === 'image' ? 'An Image' : 'A Video'}.`);
+        if (fits.length < ofType.length) msgs.push(`${ofType.length - fits.length} File(s) Over ${sizeLabel(type)} Skipped.`);
+        const room = Math.max(0, maxItems - items.length);
+        if (fits.length > room) msgs.push(`Only ${maxItems} ${type === 'image' ? 'Images' : 'Videos'} Allowed. ${fits.length - room} Not Added.`);
+        setProblem(msgs.join(' '));
         setIsDragActive(false);
+        if (!fits.length || !room) return;
+
+        const newItems = fits.slice(0, room).map((file) => ({
+            id: `${Date.now()}-${crypto.randomUUID?.() || Math.random()}-${file.name}`,
+            src: URL.createObjectURL(file),
+            alt: file.name,
+            file,
+            type,
+            isExisting: false,
+        }));
+        onItemsChange([...items, ...newItems]);
     }, [items, onItemsChange, maxItems, type]);
 
+    // Paste copied images anywhere on the page.
+    useEffect(() => {
+        if (!pasteEnabled) return undefined;
+        const onPaste = (e) => {
+            const t = e.target;
+            if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') && !(e.clipboardData?.files || []).length) return;
+            const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith(`${type}/`));
+            if (files.length) {
+                e.preventDefault();
+                processFiles(files);
+            }
+        };
+        window.addEventListener('paste', onPaste);
+        return () => window.removeEventListener('paste', onPaste);
+    }, [pasteEnabled, processFiles, type]);
 
-    // Remove item with cleanup
     const handleRemoveItem = useCallback((index) => {
         const item = items[index];
-
-        // Handle existing file deletion
         if (item.isExisting && item.serverPath && onDeleteExisting) {
-            if (!window.confirm(`Delete this ${type}? This action cannot be undone.`)) return;
+            if (!window.confirm(`Delete This ${type === 'image' ? 'Image' : 'Video'}? This Can't Be Undone.`)) return;
             onDeleteExisting([`${apiBase}${item.serverPath}`], type);
         }
-
-        // Cleanup blob URL for new files
-        if (!item.isExisting && item.src?.startsWith('blob:')) {
-            URL.revokeObjectURL(item.src);
-        }
-
+        if (!item.isExisting && item.src?.startsWith('blob:')) URL.revokeObjectURL(item.src);
+        setProblem('');
         onItemsChange(items.filter((_, i) => i !== index));
     }, [items, onItemsChange, type, onDeleteExisting, apiBase]);
 
-    // Handle drop reordering
+    const resetDrag = () => {
+        setDraggedIndex(null);
+        setOverIndex(null);
+        dragSourceRef.current = null;
+    };
+
     const handleDropItem = useCallback((targetIndex) => {
         const sourceIndex = dragSourceRef.current;
-        if (sourceIndex === null || sourceIndex === targetIndex) {
-            setDraggedIndex(null);
-            dragSourceRef.current = null;
-            return;
-        }
-
-        const newItems = [...items];
-        const [draggedItem] = newItems.splice(sourceIndex, 1);
-        newItems.splice(targetIndex, 0, draggedItem);
-        onItemsChange(newItems);
-        setDraggedIndex(null);
-        dragSourceRef.current = null;
+        if (sourceIndex === null || sourceIndex === targetIndex) return resetDrag();
+        const next = [...items];
+        const [moved] = next.splice(sourceIndex, 1);
+        next.splice(targetIndex, 0, moved);
+        onItemsChange(next);
+        resetDrag();
     }, [items, onItemsChange]);
 
-    // Drag event handlers
-    const handleDragEnter = useCallback((e) => {
-        e.preventDefault();
-        setIsDragActive(true);
-    }, []);
-
-    const handleDragLeave = useCallback((e) => {
-        e.preventDefault();
-        if (e.currentTarget === e.target) {
-            setIsDragActive(false);
-        }
-    }, []);
-
-    const handleDragOver = useCallback((e) => {
-        e.preventDefault();
-    }, []);
-
-    const handleDrop = useCallback((e) => {
-        e.preventDefault();
-        processFiles(e.dataTransfer.files);
-    }, [processFiles]);
-
-    const handleFileInput = useCallback((e) => {
-        processFiles(e.target.files);
-        e.target.value = ''; // Allow re-upload of same file
-    }, [processFiles]);
+    const isFileDrag = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 
     const canAddMore = items.length < maxItems;
-    const typeName = type === 'image' ? 'Image' : 'Video';
-    const firstNewIndex = items.findIndex(i => !i.isExisting) + 1 || 1;
+    const Icon = type === 'image' ? ImagePlus : Film;
+    const word = type === 'image' ? 'Images' : 'Videos';
 
     return (
-        <div className={`w-full ${className}`}>
-            {/* Upload Area */}
-            <div
-                onDragEnter={handleDragEnter}
-                onDragLeave={handleDragLeave}
-                onDragOver={handleDragOver}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`
-                    relative border-2 border-dashed rounded-lg p-2 text-center cursor-pointer transition-all duration-200
-                    ${isDragActive
-                        ? 'border-primary bg-primary/10'
-                        : 'border-border-color bg-background-color hover:border-primary hover:bg-primary/10'
-                    }
-                `}
-            >
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept={accept}
-                    onChange={handleFileInput}
-                    className="hidden"
-                />
+        <div
+            className={cn('w-full', className)}
+            onDragEnter={(e) => { if (isFileDrag(e)) { e.preventDefault(); setIsDragActive(true); } }}
+            onDragOver={(e) => { if (isFileDrag(e)) e.preventDefault(); }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setIsDragActive(false); }}
+            onDrop={(e) => { if (isFileDrag(e)) { e.preventDefault(); processFiles(e.dataTransfer.files); } }}
+        >
+            <input ref={fileInputRef} type="file" multiple accept={accept} onChange={(e) => { processFiles(e.target.files); e.target.value = ''; }} className="hidden" />
 
-                <div className="flex flex-col items-center gap-1">
-                    {type === 'image' ? (
-                        <FileImage className={`w-10 h-10 ${isDragActive ? 'text-primary' : 'text-secondaryText'}`} />
-                    ) : (
-                        <FileVideo className={`w-10 h-10 ${isDragActive ? 'text-primary' : 'text-secondaryText'}`} />
+            {items.length === 0 ? (
+                <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={cn(
+                        'flex w-full flex-col items-center gap-2.5 rounded-2xl border-2 border-dashed px-[16px] py-[28px] text-center transition',
+                        isDragActive
+                            ? 'border-[var(--primary-color)] bg-[var(--primary-soft)]'
+                            : 'border-border bg-surface-muted hover:border-[var(--primary-color)] hover:bg-[var(--primary-subtle)]'
                     )}
-
-                    <div>
-                        <p className="font-semibold text-[var(--primary-text-color)] text-sm m-0">
-                            {isDragActive ? `Drop ${type}s here` : `Drag & drop ${type}s here`} or click to browse
-                        </p>
-                      
-                    </div>
-
-                    {/* Add this line for file size info */}
-                    <p className="text-xs text-gray-500 m-0">
-                        Max {type === 'image' ? '200KB' : '10MB'} per file
-                    </p>
-
-                    <p className="text-xs text-secondaryText bg-gray-200 px-3 py-1 rounded-full">
-                        {items.length}/{maxItems} • {canAddMore
-                            ? `${maxItems - items.length} slot${maxItems - items.length !== 1 ? 's' : ''} left`
-                            : 'Maximum reached'
-                        }
-                    </p>
-                </div>
-            </div>
-
-            {/* Media Grid */}
-            {items.length > 0 && (
-                <div className="mt-2">
-                    <div className="flex items-center justify-between mb-1">
-                        <h3 className="text-xs font-semibold text-primaryText m-0">
-                            {typeName}s ({items.length})
-                        </h3>
-
-                        {showReorderInfo && (
-                            <p className="text-xs text-secondaryText">
-                                Drag to reorder • {firstNewIndex > items.length
-                                    ? 'All existing'
-                                    : `#${firstNewIndex} onwards are new`
-                                }
-                            </p>
-                        )}
-                    </div>
-
-                    <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-10 gap-2 m-0">
+                >
+                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-[var(--primary-color)] shadow-sm">
+                        {isDragActive ? <UploadCloud className="h-6 w-6" /> : <Icon className="h-6 w-6" />}
+                    </span>
+                    <span>
+                        <span className="block text-sm font-semibold text-primaryText">
+                            {isDragActive ? `Drop ${word} Here` : `Drag ${word} Here Or Click To Browse`}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-mutedText">
+                            Up To {maxItems} {word} · Max {sizeLabel(type)} Each
+                            {pasteEnabled && ' · Ctrl+V To Paste'}
+                        </span>
+                    </span>
+                </button>
+            ) : (
+                <div
+                    className={cn(
+                        'rounded-2xl border-2 border-dashed p-2 transition',
+                        isDragActive ? 'border-[var(--primary-color)] bg-[var(--primary-soft)]' : 'border-transparent'
+                    )}
+                >
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6">
                         {items.map((item, index) => (
                             <MediaItem
                                 key={item.id}
@@ -221,36 +150,44 @@ const DragDropMedia = memo(({
                                 index={index}
                                 type={type}
                                 isDragged={draggedIndex === index}
-                                onDragStart={() => {
+                                isOver={overIndex === index && draggedIndex !== null}
+                                onDragStart={(e) => {
+                                    e.dataTransfer.effectAllowed = 'move';
                                     dragSourceRef.current = index;
                                     setDraggedIndex(index);
                                 }}
-                                onDragEnd={() => {
-                                    setDraggedIndex(null);
-                                    dragSourceRef.current = null;
-                                }}
+                                onDragEnd={resetDrag}
+                                onDragEnterItem={setOverIndex}
                                 onDropItem={handleDropItem}
                                 onRemove={handleRemoveItem}
                             />
                         ))}
-
                         {canAddMore && (
                             <button
+                                type="button"
                                 onClick={() => fileInputRef.current?.click()}
-                                className="aspect-square rounded-lg border-2 border-dashed border-border-color flex items-center justify-center cursor-pointer hover:border-primary hover:bg-primary/5 transition-all group"
-                                aria-label="Add more files"
+                                aria-label={`Add ${word}`}
+                                className="group flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border bg-surface-muted text-mutedText transition hover:border-[var(--primary-color)] hover:bg-[var(--primary-subtle)] hover:text-[var(--primary-color)]"
                             >
-                                <div className="flex flex-col items-center gap-1">
-                                    <Plus className="w-6 h-6 text-secondaryText group-hover:text-primary transition-colors" />
-                                    <span className="text-xs font-medium text-secondaryText group-hover:text-primary">
-                                        Add
-                                    </span>
-                                </div>
+                                <Plus className="h-5 w-5" />
+                                <span className="text-[11px] font-medium">Add</span>
+                                <span className="text-[10px] opacity-80">{maxItems - items.length} Left</span>
                             </button>
                         )}
                     </div>
                 </div>
             )}
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mutedText">
+                <span>
+                    {items.length > 1 ? 'Drag Tiles To Reorder.' : ''}
+                    {type === 'image' && items.length > 0 ? ' The First Image Is The Cover.' : ''}
+                </span>
+                {pasteEnabled && items.length > 0 && (
+                    <span className="inline-flex items-center gap-1"><Clipboard className="h-3 w-3" /> Ctrl+V Pastes A Copied Image</span>
+                )}
+            </div>
+            {problem && <p className="m-0 mt-1.5 text-xs text-[var(--error-color)]">{problem}</p>}
         </div>
     );
 });

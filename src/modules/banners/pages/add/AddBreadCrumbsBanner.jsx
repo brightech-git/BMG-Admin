@@ -1,20 +1,30 @@
+// Add / edit a breadcrumb banner: /admin/breadcrumbbanner/add. Edit mode comes from location.state { mode: 'edit', id }.
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { FileText, Filter, Image as ImageIcon, Layers, PanelTop, RotateCcw, Save, Tags, X } from 'lucide-react';
 import { useBreadCrumbUploadMutation, useBreadCrumbUpdateMutation } from '../../hooks/useBreadCrumbBanner';
 import { useBannersQuery } from '../../hooks/useBreadCrumbBannerQuery';
-import { useNavigate, useLocation } from 'react-router-dom';
 import { useItemNames } from '../../../../hooks/useItemNames';
-import SelectField from '../../../../components/ui/Select';
-import SelectComboBox from '../../../../components/ui/ComboBoxField';
-import { IMAGE_BASE_URL } from '../../../../utils/media';
+import { Button } from '../../../../components/ui/Button';
+import {
+    FormActions, FormAlert, FormField, FormPage, FormSection, ImageInput, SearchSelect, TextInput, useEnterToNext,
+} from '../../../../components/form';
 
+// value is what the API stores; label is what the admin sees.
 const PAGE_OPTIONS = [
-    { label: 'products-page', value: 'products-page' },
-    { label: 'product-detail', value: 'product-detail' },
-    { label: 'cart', value: 'cart' },
-    { label: 'wishlist', value: 'wishlist' },
-    { label: 'account', value: 'account' },
-    { label: 'contact', value: 'contact' },
+    { label: 'Products Page', value: 'products-page' },
+    { label: 'Product Detail', value: 'product-detail' },
+    { label: 'Cart', value: 'cart' },
+    { label: 'Wishlist', value: 'wishlist' },
+    { label: 'Account', value: 'account' },
+    { label: 'Contact', value: 'contact' },
 ];
+
+const MAX_KB = 5 * 1024;
+
+const ComingSoon = () => (
+    <span className="ml-1.5 rounded-full bg-surface-muted px-1.5 py-px text-[11px] font-medium text-mutedText">Coming Soon</span>
+);
 
 const AddBreadCrumbBanner = () => {
     const navigate = useNavigate();
@@ -22,10 +32,11 @@ const AddBreadCrumbBanner = () => {
     const state = location.state || {};
     const isEdit = state?.mode === 'edit' && state?.id;
     const editId = state?.id ?? null;
+    const enterNav = useEnterToNext();
 
     const { data: bannersData } = useBannersQuery();
     const banners = useMemo(() => bannersData?.data?.categories || [], [bannersData]);
-    const { items: itemNames = [] } = useItemNames();
+    const { items: itemNames = [], loading: itemsLoading } = useItemNames();
 
     const uploadMutation = useBreadCrumbUploadMutation();
     const updateMutation = useBreadCrumbUpdateMutation();
@@ -58,20 +69,12 @@ const AddBreadCrumbBanner = () => {
         [itemNames]
     );
 
-    const onFileChange = (e) => {
-        setError('');
-        const f = e.target.files?.[0] ?? null;
-        if (!f) { setFile(null); return; }
-        if (!f.type.startsWith('image/')) {
-            setError('Only image files are allowed (jpg, png, webp).');
-            return;
-        }
-        if (f.size > 5 * 1024 * 1024) {
-            setError('Image must be smaller than 5 MB.');
-            return;
-        }
-        setFile(f);
-    };
+    // Item categories that already have a breadcrumb banner (one banner per category).
+    const usedItemIds = useMemo(
+        () => new Set(banners.filter((b) => !isEdit || Number(b.id) !== Number(editId)).map((b) => String(b.itemId))),
+        [banners, isEdit, editId]
+    );
+    const itemTaken = !isEdit && itemId && usedItemIds.has(String(itemId));
 
     const handleClear = () => {
         setPages('');
@@ -86,209 +89,155 @@ const AddBreadCrumbBanner = () => {
         setError('');
         setSuccess('');
 
-        if (!pages.trim()) { setError('Please select a page.'); return; }
-        if (!itemId) { setError('Please select an item category.'); return; }
-        if (!isEdit && !file) { setError('Please choose an image for the banner.'); return; }
-
-        const isAlreadyUsed = banners?.some(
-            (b) => Number(b.itemId) === Number(itemId)
-        );
-        if (!isEdit && isAlreadyUsed) {
-            setError(`Item category was already used.`);
-            return;
-        }
+        if (!pages.trim()) return setError('Select A Page.');
+        if (!itemId) return setError('Select An Item Category.');
+        if (!isEdit && !file) return setError('Add The Banner Image.');
+        if (itemTaken) return setError('This Item Category Already Has A Breadcrumb Banner. Edit That One Instead.');
 
         const payload = new FormData();
         if (isEdit) {
             payload.append('id', editId);
             if (file instanceof File) payload.append('image', file);
-            payload.append('pages', pages);
-            payload.append('itemId', itemId);
-            payload.append('subItemId', '');
-            payload.append('filterId', '');
         } else {
             payload.append('image', file);
-            payload.append('pages', pages);
-            payload.append('itemId', itemId);
-            payload.append('subItemId', '');
-            payload.append('filterId', '');
         }
+        payload.append('pages', pages);
+        payload.append('itemId', itemId);
+        payload.append('subItemId', '');
+        payload.append('filterId', '');
 
         const mutation = isEdit ? updateMutation : uploadMutation;
         const mutateArg = isEdit ? { payload, editId } : payload;
 
         mutation.mutate(mutateArg, {
             onSuccess: () => {
-                setSuccess(isEdit ? 'Banner updated successfully.' : 'Banner uploaded successfully.');
+                setSuccess(isEdit ? 'Banner Updated Successfully.' : 'Banner Uploaded Successfully.');
                 if (!isEdit) handleClear();
                 setTimeout(() => navigate(-1), 700);
             },
             onError: (err) => {
-                setError(err?.response?.data?.error || err?.message || (isEdit ? 'Update failed.' : 'Upload failed.'));
+                setError(err?.response?.data?.error || err?.message || (isEdit ? 'Update Failed.' : 'Upload Failed.'));
             },
         });
     };
 
-    const previewSrc = file
-        ? URL.createObjectURL(file)
-        : existingImagePath
-            ? `${existingImagePath.startsWith('http') ? '' : IMAGE_BASE_URL}${existingImagePath}`
-            : null;
+    const pageLabel = PAGE_OPTIONS.find((p) => p.value === pages)?.label;
+    const itemLabel = itemOptions.find((o) => o.value === String(itemId))?.label;
 
     return (
-        <div className="max-w-7xl mx-auto mt-8 p-2 border">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-2">
-                <h2 className="text-sm font-semibold">
-                    {isEdit ? 'Edit Banner' : 'Add New Banner'}
-                </h2>
-                <button
-                    type="button"
-                    onClick={() => navigate(-1)}
-                    disabled={isBusy}
-                    className="px-2 py-1.5 rounded-md border text-xs bg-white dark:bg-slate-700 disabled:opacity-50"
-                >
-                    Back
-                </button>
-            </div>
+        <FormPage
+            title={isEdit ? 'Edit Breadcrumb Banner' : 'Add Breadcrumb Banner'}
+            subtitle="The Wide Image Shown Behind The Page Title And Breadcrumb On The Website."
+            icon={PanelTop}
+            onBack={() => navigate(-1)}
+        >
+            <form onSubmit={handleSubmit} onKeyDown={enterNav} noValidate>
+                {(error || success) && (
+                    <FormAlert type={error ? 'error' : 'success'} onClose={() => { setError(''); setSuccess(''); }} className="mb-[16px]">
+                        {error || success}
+                    </FormAlert>
+                )}
 
-            {/* Alerts */}
-            {error && (
-                <div className="mb-2 text-xs text-red-700 bg-red-50 p-3 rounded">{error}</div>
-            )}
-            {success && (
-                <div className="mb-2 text-xs text-green-700 bg-green-50 p-3 rounded">{success}</div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-3">
-                {/* Page Name */}
-                <SelectField
-                    label="Page Name"
-                    field="pages"
-                    value={pages}
-                    onChange={(_, val) => setPages(val)}
-                    options={PAGE_OPTIONS}
-                    placeholder="Select the page"
-                    required
-                    disabled={isBusy}
-                />
-
-                {/* Item Category */}
-                <SelectComboBox
-                    label="Item Category"
-                    field="itemId"
-                    value={itemId}
-                    onChange={(_, val) => setItemId(val)}
-                    options={itemOptions}
-                    placeholder="Search item category…"
-                    required
-                    disabled={isBusy}
-                    clearable
-                />
-
-                {/* Sub Item ID — disabled */}
-                <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
-                        Sub Item ID{' '}
-                        <span className="text-slate-400 font-normal">(coming soon)</span>
-                    </label>
-                    <input
-                        type="text"
-                        value=""
-                        disabled
-                        placeholder="Not available yet"
-                        className="w-full px-3 py-2 text-xs rounded-md border bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
-                    />
-                </div>
-
-                {/* Filter ID — disabled */}
-                <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
-                        Filter ID{' '}
-                        <span className="text-slate-400 font-normal">(coming soon)</span>
-                    </label>
-                    <input
-                        type="text"
-                        value=""
-                        disabled
-                        placeholder="Not available yet"
-                        className="w-full px-3 py-2 text-xs rounded-md border bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed"
-                    />
-                </div>
-
-                {/* Banner Image */}
-                <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
-                        Banner Image{' '}
-                        <span className="text-slate-400 font-normal">
-                            {isEdit ? '(optional – leave to keep current)' : '*'}
-                        </span>
-                    </label>
-                    <div className="flex items-center gap-3">
-                        <div className="w-28 h-20 bg-slate-50 dark:bg-slate-700 rounded overflow-hidden border flex-shrink-0">
-                            {previewSrc ? (
-                                <img src={previewSrc} alt="preview" className="w-full h-full object-cover" />
-                            ) : (
-                                <div className="flex items-center justify-center h-full text-xs text-slate-400">
-                                    No image
-                                </div>
-                            )}
-                        </div>
-                        <div>
-                            <input
-                                id="banner-file"
-                                type="file"
-                                accept="image/*"
-                                onChange={onFileChange}
+                <div className="grid items-start gap-[16px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+                    <FormSection icon={FileText} title="Where It Shows" subtitle="Pick The Page And The Item Category This Banner Belongs To.">
+                        <FormField label="Page" htmlFor="bc-page" required>
+                            <SearchSelect
+                                id="bc-page"
+                                autoFocus={!isEdit}
+                                options={PAGE_OPTIONS}
+                                value={pages}
+                                onChange={(v) => setPages(v || '')}
+                                placeholder="Select The Page"
                                 disabled={isBusy}
-                                className="text-xs"
+                                icon={FileText}
                             />
-                            <p className="text-xs text-slate-500 mt-1">Accepts JPG, PNG or WEBP. Max 5 MB.</p>
+                        </FormField>
+
+                        <FormField
+                            label="Item Category"
+                            htmlFor="bc-item"
+                            required
+                            error={itemTaken ? 'Already Has A Breadcrumb Banner.' : undefined}
+                            hint="One Banner Per Item Category."
+                        >
+                            <SearchSelect
+                                id="bc-item"
+                                options={itemOptions}
+                                value={itemId}
+                                onChange={(v) => setItemId(v ? String(v) : '')}
+                                placeholder="Search Item Categories"
+                                emptyText="No Item Categories Found"
+                                loading={itemsLoading}
+                                disabled={isBusy}
+                                invalid={itemTaken}
+                                icon={Tags}
+                                renderOption={(o) => (
+                                    <span className="flex items-center gap-2">
+                                        <span className="truncate">{o.label}</span>
+                                        {!isEdit && usedItemIds.has(o.value) && (
+                                            <span className="shrink-0 rounded-full bg-surface-muted px-1.5 text-[11px] text-mutedText">Has Banner</span>
+                                        )}
+                                    </span>
+                                )}
+                            />
+                        </FormField>
+
+                        <div className="grid gap-[12px] sm:grid-cols-2" data-enter-skip="">
+                            <FormField label={<>Sub Item<ComingSoon /></>}>
+                                <TextInput icon={Layers} disabled placeholder="Not Available Yet" value="" readOnly />
+                            </FormField>
+                            <FormField label={<>Filter<ComingSoon /></>}>
+                                <TextInput icon={Filter} disabled placeholder="Not Available Yet" value="" readOnly />
+                            </FormField>
                         </div>
-                    </div>
-                </div>
+                    </FormSection>
 
-                {/* Actions */}
-                <div className="flex items-center justify-between gap-3 pt-1">
-                    <div className="flex gap-2">
-                        <button
-                            type="button"
-                            onClick={handleClear}
+                    <FormSection icon={ImageIcon} title="Banner Image" subtitle="Paste A Copied Image, Drop A File, Or Choose One. A Wide Image Works Best.">
+                        <ImageInput
+                            label="Image"
+                            value={file}
+                            existingUrl={existingImagePath}
+                            onChange={setFile}
+                            required={!isEdit}
                             disabled={isBusy}
-                            className="px-2 py-1.5 rounded-md border text-xs bg-white dark:bg-slate-700 disabled:opacity-50"
-                        >
-                            Clear
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => navigate(-1)}
-                            disabled={isBusy}
-                            className="px-2 py-1.5 rounded-md border text-xs bg-white dark:bg-slate-700 disabled:opacity-50"
-                        >
-                            Cancel
-                        </button>
-                    </div>
+                            maxSizeKB={MAX_KB}
+                            aspect="16 / 4"
+                            hint={isEdit ? 'Leave As It Is To Keep The Current Image.' : 'About 1920 × 480 Looks Sharp On Large Screens.'}
+                        />
 
-                    <button
-                        type="submit"
-                        disabled={isBusy}
-                        className={`px-4 py-2 rounded-md text-white text-xs ${isBusy ? 'bg-indigo-300' : 'bg-indigo-600 hover:bg-indigo-700'}`}
-                    >
-                        {isBusy ? (
-                            <span className="flex items-center gap-2">
-                                <svg className="w-3 h-3 animate-spin" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                                </svg>
-                                {isUploading ? 'Uploading…' : 'Updating…'}
-                            </span>
-                        ) : (
-                            isEdit ? 'Update Banner' : 'Upload Banner'
+                        {(pageLabel || itemLabel) && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-mutedText">
+                                <span>Shows On</span>
+                                {pageLabel && <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 font-medium text-[var(--primary-color)]">{pageLabel}</span>}
+                                {itemLabel && (
+                                    <>
+                                        <span>For</span>
+                                        <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 font-medium text-[var(--primary-color)]">{itemLabel}</span>
+                                    </>
+                                )}
+                            </div>
                         )}
-                    </button>
+                    </FormSection>
                 </div>
+
+                <FormActions
+                    left={
+                        <>
+                            <Button variant="outline" size="sm" onClick={handleClear} disabled={isBusy} icon={<RotateCcw className="h-3.5 w-3.5" />}>
+                                Clear
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => navigate(-1)} disabled={isBusy} icon={<X className="h-3.5 w-3.5" />}>
+                                Cancel
+                            </Button>
+                        </>
+                    }
+                >
+                    <Button type="submit" loading={isBusy} icon={<Save className="h-4 w-4" />}>
+                        {isBusy ? (isUploading ? 'Uploading…' : 'Updating…') : isEdit ? 'Update Banner' : 'Save Banner'}
+                    </Button>
+                </FormActions>
             </form>
-        </div>
+        </FormPage>
     );
 };
 

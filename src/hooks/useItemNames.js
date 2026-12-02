@@ -33,7 +33,7 @@ export const useItemNames = (itemId = null) => {
 export const useSubItems = (itemId) =>{
 
     return useQuery({
-        queryKey : ['subItems'],
+        queryKey : ['subItems', itemId],
         queryFn : ()=> itemService.getSubItems(itemId),
         enabled : !!itemId,
         select : (response) => response.data

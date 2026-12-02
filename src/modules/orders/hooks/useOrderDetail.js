@@ -14,12 +14,14 @@ export const useOrderDetail = (orderId) => {
         queryFn: () => getOrderInvoice(orderId),
         enabled: !!orderId,
         staleTime: 30 * 1000,
+        retry: 1,
     });
 
     return {
         tracking: tracking.data,
         invoice: invoice.data,
-        isLoading: tracking.isLoading || invoice.isLoading,
+        // Show the page once tracking is in; if the invoice call fails, the page still opens with what tracking has.
+        isLoading: tracking.isLoading || (invoice.isLoading && invoice.failureCount === 0),
         isError: tracking.isError && invoice.isError,
         invoiceError: invoice.isError,
         isFetching: tracking.isFetching || invoice.isFetching,

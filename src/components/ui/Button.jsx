@@ -9,6 +9,7 @@ const VARIANTS = {
     ghost: 'text-secondaryText hover:bg-surface-muted hover:text-primaryText',
     soft: 'bg-primary-soft text-[var(--primary-color)] hover:bg-primary-subtle',
     danger: 'bg-[var(--error-color)] text-white hover:opacity-90 shadow-sm',
+    'danger-ghost': 'text-[var(--error-color)] hover:bg-[color-mix(in_srgb,var(--error-color)_10%,transparent)]',
 };
 
 const SIZES = {
@@ -19,7 +20,7 @@ const SIZES = {
 };
 
 /**
- * <Button variant="primary|secondary|outline|ghost|soft|danger" size="xs|sm|md|icon" icon={<Plus />} loading>
+ * <Button variant="primary|secondary|outline|ghost|soft|danger|danger-ghost" size="xs|sm|md|icon" icon={<Plus />} loading>
  */
 export const Button = forwardRef(function Button(
     { variant = 'primary', size = 'md', icon, iconRight, loading = false, disabled, className, children, type = 'button', ...props },

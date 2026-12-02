@@ -76,8 +76,8 @@ export const MENU_CONFIG = [
         children: [
             { id: 'banner-add', title: 'Add Banners', path: '/admin/banner/add' },
             { id: 'banner-manage', title: 'Manage Banners', path: '/admin/banner/manage' },
-            { id: 'breadcrumb-add', title: 'Add BreadCrumb', path: '/admin/breadcrumbbanner/add' },
-            { id: 'breadcrumb-manage', title: 'Manage BreadCrumb', path: '/admin/breadcrumbbanner/manage' },
+            { id: 'breadcrumb-add', title: 'Add Breadcrumb', path: '/admin/breadcrumbbanner/add' },
+            { id: 'breadcrumb-manage', title: 'Manage Breadcrumb', path: '/admin/breadcrumbbanner/manage' },
         ],
     },
 
@@ -127,7 +127,8 @@ export const MENU_CONFIG = [
                     {id: 'combo-add' ,title :'Add Combo Products' , path:'/admin/combo/add' },
                     {id: 'combo-manage' ,title :'Manage Combo Products' , path:'/admin/combo/manage' },
                 ]
-            }
+            },
+            { id: 'printer-setup', title: 'Printer Setup', path: '/admin/printer/setup' }
             // {
             //     id: 'settings-header',
             //     title: 'Header Key',
@@ -163,7 +164,7 @@ export const MENU_CONFIG = [
         icon: <SlidersHorizontal />,
         children: [
             { id: 'filter-manage', title: 'Manage Filter Content', path: '/admin/filter/manage' },
-            { id: 'filter-add', title: 'Add Filter Content', path: '/admin/filter/add' },
+           // { id: 'filter-add', title: 'Add Filter Content', path: '/admin/filter/add' },
         ],
     },
 
@@ -187,7 +188,7 @@ export const MENU_CONFIG = [
             { id: 'role-master', title: 'Role Master', path: '/admin/master/role' },
             { id: 'role-mapping', title: 'Role Mapping', path: '/admin/role/mapping' },
             { id: 'role-permission', title: 'Role Permission', path: '/admin/role/permission' },
-            { id: 'role-transaction', title: 'Role transaction', path: '/admin/role/transaction' },
+            { id: 'role-transaction', title: 'Role Transaction', path: '/admin/role/transaction' },
         ],
     },
 ];

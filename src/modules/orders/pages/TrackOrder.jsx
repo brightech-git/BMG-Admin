@@ -1,20 +1,24 @@
 // Order detail page: /admin/track/order/:orderId
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, Printer, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, CalendarDays, Download, Printer, RefreshCw, Tag, TriangleAlert } from 'lucide-react';
+import { useOrderLabel } from '../../printing';
 import { Button } from '../../../components/ui/Button';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { cn } from '../../../utils/cn';
 import { formatDate, formatTime } from '../../../utils/format';
 import { useOrderDetail } from '../hooks/useOrderDetail';
+import { CANCELLABLE, NEXT_STATUS, normalizeOrder, useOrderStatusFlow } from '../hooks/useOrderStatusFlow';
+import { useLabelQuery } from '../hooks/useLabelQuery';
+import UpdateStatusDrawer from '../components/UpdateStatusDrawer';
+import OrderStatusFlowHost from '../components/OrderStatusFlowHost';
+import Snackbar from '../../../components/ui/Snackbar';
 import { buildOrderDetail, normStatus, TERMINAL } from '../components/detail/orderDetailModel';
 import {
     AddressPanel, CopyButton, CustomerPanel, ItemsPanel, OrderProgress, OriginIcon, PaymentPanel, PaymentPill,
     ShipmentPanel, StatusPill, SummaryPanel, TimelinePanel,
 } from '../components/detail/OrderDetailParts';
 
-// Statuses where the order can still be moved on from the status list page.
-const UPDATABLE = ['PLACED', 'IN_PROCESSING', 'PACKING', 'READY_TO_SHIP'];
 
 const PageSkeleton = () => (
     <div className="space-y-[16px]">
@@ -44,7 +48,63 @@ function TrackOrder() {
 
     const order = useMemo(() => buildOrderDetail(orderId, tracking, invoice), [orderId, tracking, invoice]);
     const status = normStatus(order.status);
-    const canUpdate = UPDATABLE.includes(status);
+    const canUpdate = Boolean(NEXT_STATUS[status]?.length);
+    const canCancel = CANCELLABLE.includes(status);
+
+    // Same shape the status list page uses, so the shared status flow (consignment, API, notification) works here too.
+    const flowOrder = useMemo(() => {
+        if (!tracking && !invoice) return null;
+        const address = tracking?.delivery_address || invoice?.address || null;
+        return normalizeOrder({
+            orderId: order.orderId,
+            customerName: order.customer.name,
+            contact: order.customer.mobile,
+            email: order.customer.email,
+            totalAmount: order.summary.total,
+            status: order.status,
+            orderTime: order.orderTime,
+            paymentMode: order.payment.mode,
+            paymentStatus: order.payment.status,
+            courierTrackingId: order.shipment.trackingId,
+            courierName: order.shipment.courier,
+            invoiceNo: order.shipment.invoiceNo,
+            originAddress: invoice?.origin_address || null,
+            address: address ? { ...address, customerId: address.customerId || order.customer.id } : null,
+            orderItems: tracking?.items || invoice?.items || [],
+        });
+    }, [tracking, invoice, order]);
+
+    const [drawer, setDrawer] = useState({ open: false, mode: 'update' });
+    const orderLabel = useOrderLabel();
+    const [snackbar, setSnackbar] = useState({ open: false, message: '', type: 'info' });
+    const notify = (message, type = 'info') => setSnackbar({ open: true, message, type });
+    const statusFlow = useOrderStatusFlow({
+        notify,
+        onDone: () => {
+            setDrawer((d) => ({ ...d, open: false }));
+            refetch();
+        },
+    });
+    const openDrawer = (mode) => {
+        statusFlow.clearError();
+        setDrawer({ open: true, mode });
+    };
+
+    const isLabelStep = status === 'READY_TO_SHIP' && !!order.shipment.trackingId;
+    const { data: labelUrl } = useLabelQuery(
+        { reference_number: order.shipment.trackingId || 'NA', label_code: 'SHIP_LABEL_4X6', label_format: 'pdf' },
+        { enabled: isLabelStep }
+    );
+    const downloadLabel = () => {
+        if (!labelUrl) return;
+        const link = document.createElement('a');
+        link.href = labelUrl;
+        link.target = '_blank';
+        link.download = `label_${order.shipment.trackingId}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
 
     return (
         <div className="mx-auto max-w-[1400px] px-2 pb-[20px] pt-[16px] sm:px-[16px]">
@@ -93,12 +153,28 @@ function TrackOrder() {
                         <Button variant="outline" size="sm" onClick={() => window.print()} icon={<Printer className="h-3.5 w-3.5" />}>
                             Print
                         </Button>
-                        {canUpdate && (
+                        {flowOrder && !['CANCELLED', 'PENDING'].includes(status) && (
+                            <Button variant="outline" size="sm" onClick={() => orderLabel.open(flowOrder)} icon={<Tag className="h-3.5 w-3.5" />}>
+                                Order Label
+                            </Button>
+                        )}
+                        {isLabelStep && (
+                            <Button variant="outline" size="sm" onClick={downloadLabel} disabled={!labelUrl} icon={<Download className="h-3.5 w-3.5" />}>
+                                Shipping Label
+                            </Button>
+                        )}
+                        {canCancel && !isLoading && (
                             <Button
+                                variant="danger-ghost"
                                 size="sm"
-                                onClick={() => navigate(`/admin/order/status/${status}`, { state: { key: status } })}
-                                iconRight={<ArrowRight className="h-3.5 w-3.5" />}
+                                onClick={() => openDrawer('cancel')}
+                                icon={<Ban className="h-3.5 w-3.5" />}
                             >
+                                Cancel Order
+                            </Button>
+                        )}
+                        {canUpdate && !isLoading && (
+                            <Button size="sm" onClick={() => openDrawer('update')} iconRight={<ArrowRight className="h-3.5 w-3.5" />}>
                                 Update Status
                             </Button>
                         )}
@@ -153,6 +229,21 @@ function TrackOrder() {
                     </div>
                 </>
             )}
+
+            <UpdateStatusDrawer
+                open={drawer.open && !!flowOrder}
+                onClose={() => setDrawer((d) => ({ ...d, open: false }))}
+                order={flowOrder}
+                mode={drawer.mode}
+                onSubmit={(next, remarks, media) => statusFlow.submit(flowOrder, { status: next, remarks, ...media })}
+                submitting={statusFlow.submitting}
+                error={statusFlow.error}
+                labelReady={!!labelUrl}
+                onDownloadLabel={downloadLabel}
+            />
+            {orderLabel.element}
+            <OrderStatusFlowHost flow={statusFlow} notify={notify} />
+            <Snackbar open={snackbar.open} message={snackbar.message} type={snackbar.type} onClose={() => setSnackbar((p) => ({ ...p, open: false }))} />
         </div>
     );
 }

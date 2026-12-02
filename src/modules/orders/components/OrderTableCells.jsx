@@ -1,6 +1,7 @@
 // Shared columns and cells for every order table (all orders, by status, by date),
 // so the column order and look stay the same everywhere.
-import { Banknote, CreditCard, Phone } from 'lucide-react';
+import { Ban, Banknote, Bell, Copy, CreditCard, Eye, Phone, RefreshCw, Tag } from 'lucide-react';
+import { CANCELLABLE, NEXT_STATUS } from '../hooks/useOrderStatusFlow';
 import { cn } from '../../../utils/cn';
 import { formatAmount, formatDate, formatTime, initials } from '../../../utils/format';
 import { getStatusMeta } from '../constants/statusMeta';
@@ -77,7 +78,13 @@ export const PaymentModeBadge = ({ mode }) => {
     );
 };
 
-/** Small square icon button with a tooltip, coloured by the theme. */
+const ACTION_TONES = {
+    default: 'border-border bg-surface text-secondaryText hover:border-[var(--primary-color)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary-color)]',
+    primary: 'border-[var(--primary-subtle)] bg-[var(--primary-soft)] text-[var(--primary-color)] hover:border-[var(--primary-color)]',
+    danger: 'border-border bg-surface text-[var(--error-color)] hover:border-[var(--error-color)] hover:bg-[color-mix(in_srgb,var(--error-color)_10%,transparent)]',
+};
+
+/** Small square icon button with a tooltip, coloured by the theme. tone: default | primary | danger */
 export const OrderActionButton = ({ icon: Icon, label, onClick, tone = 'default' }) => (
     <div className="group relative inline-flex">
         <button
@@ -85,10 +92,9 @@ export const OrderActionButton = ({ icon: Icon, label, onClick, tone = 'default'
             onClick={onClick}
             aria-label={label}
             className={cn(
-                'inline-flex h-7 w-7 items-center justify-center rounded-lg border border-solid border-border bg-surface text-secondaryText transition',
-                'hover:border-[var(--primary-color)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary-color)]',
+                'inline-flex h-7 w-7 items-center justify-center rounded-lg border border-solid transition',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
-                tone === 'primary' && 'border-[var(--primary-subtle)] bg-[var(--primary-soft)] text-[var(--primary-color)]',
+                ACTION_TONES[tone] || ACTION_TONES.default,
             )}
         >
             <Icon className="h-3.5 w-3.5" />
@@ -138,6 +144,7 @@ export const renderOrderCell = (key, order, { index = 0, offset = 0, actions, on
             return blank(r.mobile) ? <Dash /> : (
                 <a
                     href={`tel:${r.mobile}`}
+                    onClick={(e) => e.stopPropagation()}
                     className="inline-flex items-center gap-1 whitespace-nowrap text-xs tabular-nums text-secondaryText no-underline hover:text-[var(--primary-color)]"
                 >
                     <Phone className="h-3 w-3" />
@@ -145,7 +152,7 @@ export const renderOrderCell = (key, order, { index = 0, offset = 0, actions, on
                 </a>
             );
         case 'status':
-            return <OrderStatusBadge status={r.status} onClick={onStatusClick ? () => onStatusClick(order) : undefined} />;
+            return <OrderStatusBadge status={r.status} onClick={onStatusClick ? (e) => { e.stopPropagation(); onStatusClick(order); } : undefined} />;
         case 'paymentMode':
             return <PaymentModeBadge mode={r.paymentMode} />;
         case 'actions':
@@ -153,4 +160,27 @@ export const renderOrderCell = (key, order, { index = 0, offset = 0, actions, on
         default:
             return order[key] ?? <Dash />;
     }
+};
+
+/**
+ * Items for the ⋮ menu on an order row.
+ * getOrderMenuItems(order, { onView, onLabel, onUpdate, onCancel, onNotify }) — each handler is optional.
+ */
+export const getOrderMenuItems = (order, { onView, onLabel, onUpdate, onCancel, onNotify } = {}) => {
+    const r = toOrderRow(order);
+    const status = String(r.status || '').toUpperCase();
+    return [
+        { label: 'View Details', icon: Eye, onClick: () => onView?.(order), hidden: !onView },
+        {
+            label: 'Copy Order ID',
+            icon: Copy,
+            onClick: () => navigator.clipboard?.writeText(String(r.orderId ?? '')).catch(() => {}),
+            hidden: blank(r.orderId),
+        },
+        { label: 'Order Label', icon: Tag, onClick: () => onLabel?.(order), hidden: !onLabel || ['CANCELLED', 'PENDING'].includes(status) },
+        { label: 'Update Status', icon: RefreshCw, onClick: () => onUpdate?.(order), hidden: !onUpdate || !NEXT_STATUS[status] },
+        { label: 'Send Notification', icon: Bell, onClick: () => onNotify?.(order), hidden: !onNotify || status !== 'PENDING' },
+        { divider: true, hidden: !onCancel || !CANCELLABLE.includes(status) },
+        { label: 'Cancel Order', icon: Ban, danger: true, onClick: () => onCancel?.(order), hidden: !onCancel || !CANCELLABLE.includes(status) },
+    ];
 };

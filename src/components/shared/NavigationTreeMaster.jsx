@@ -1,18 +1,24 @@
+// Header / footer menu builder. The list of saved menus is on the page; adding or editing a menu
+// tree opens in a right-side drawer. Used by HeaderTreePage and FooterTreePage.
 import { useEffect, useMemo, useState } from "react";
 import {
-    LayoutList, Plus, RotateCcw, Pencil, Trash2,
-    X, Link2, Check, AlertTriangle, Search,
+    AlertTriangle, ArrowUpDown, Check, CornerDownRight, Layers, LayoutList, Link2, Pencil, Plus,
+    RotateCcw, Save, Tag, Tags, Trash2, X,
 } from "lucide-react";
 
-import InputField from "../ui/InputField";
-import { Switch } from "../ui/Switch";
 import BannerTable from "../ui/DataTable";
-import SelectComboBox from "../ui/ComboBoxField";
+import { Button } from "../ui/Button";
+import { Badge } from "../ui/Badge";
+import {
+    FormAlert, FormField, FormPage, FormShell, SearchInput, SearchSelect, TextInput, ToggleField, useEnterToNext,
+} from "../form";
 import { useItemNames, useSubItems } from "../../hooks/useItemNames";
 
 // ─── Tree helpers ─────────────────────────────────────────────────────────────
 
 const DEFAULT_LINK_BASE = "products-page";
+const MAX_DEPTH = 4;
+const FORM_ID = "nav-tree-form";
 
 const emptyNode = () => ({
     label: "",
@@ -22,9 +28,8 @@ const emptyNode = () => ({
     subLayers: [],
 });
 
-// A link is stored as "<base>?itemId=<id>&subItemId=<id>" — split/join helpers
-// keep the base path (usually "products-page", but user-editable) in sync
-// with the itemId/subItemId pickers.
+// A link is stored as "<base>?itemId=<id>&subItemId=<id>". These helpers keep the base path
+// (usually "products-page", but editable) in sync with the item / sub item pickers.
 function parseLinkParams(link) {
     if (!link) return { base: "", itemId: "", subItemId: "" };
     const [base, query] = link.split("?");
@@ -91,13 +96,26 @@ function responseToNode(r) {
     };
 }
 
+// First node (depth-first) with a missing label or link, as a readable "Layer 2" style name.
+function findMissing(node, depth = 0) {
+    if (!node.label.trim()) return { depth, field: "Label" };
+    if (!String(node.link || "").trim()) return { depth, field: "Link / URL" };
+    for (const child of node.subLayers) {
+        const miss = findMissing(child, depth + 1);
+        if (miss) return miss;
+    }
+    return null;
+}
+
+const countNodes = (node) => 1 + node.subLayers.reduce((n, c) => n + countNodes(c), 0);
+
 function flattenNodes(nodes, depth = 0) {
     return nodes.flatMap((node) => [
         {
             id: node.id,
             label: node.label,
             link: node.link,
-            layer: node.layer,
+            layer: node.layer ?? depth + 1,
             depth,
             active: node.active,
             hasChildren: (node.subLayers ?? []).length > 0,
@@ -108,175 +126,183 @@ function flattenNodes(nodes, depth = 0) {
     ]);
 }
 
-// ─── Layer palette ────────────────────────────────────────────────────────────
+// ─── Layer colours (theme tokens, so every theme and dark mode works) ─────────
 
-const LAYER_COLORS = ["#7c3aed", "#2563eb", "#059669", "#d97706"];
-const LAYER_BG = ["#f5f3ff", "#eff6ff", "#f0fdf4", "#fffbeb"];
-const LAYER_BORDER = ["#ddd6fe", "#bfdbfe", "#bbf7d0", "#fde68a"];
+const LAYER_TONES = ["var(--primary-color)", "var(--info-color)", "var(--success-color)", "var(--warning-color)"];
+const layerTone = (depth) => LAYER_TONES[depth] ?? "var(--muted-text-color)";
+const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
 // ─── Tree node editor (recursive) ─────────────────────────────────────────────
 
-function TreeNodeEditor({ node, path, depth, onUpdate, onAddChild, onRemove }) {
-    const color = LAYER_COLORS[depth] ?? "#6b7280";
-    const bg = LAYER_BG[depth] ?? "#f9fafb";
-    const borderC = LAYER_BORDER[depth] ?? "#e5e7eb";
+function TreeNodeEditor({ node, path, depth, itemOptions, itemsLoading, onUpdate, onAddChild, onRemove, disabled }) {
+    const tone = layerTone(depth);
     const isRoot = depth === 0;
-    const [itemId, setItemId] = useState('');
-    const [subItemId, setSubItemId] = useState('');
+    const key = path.length ? path.join("-") : "root";
+    const [itemId, setItemId] = useState("");
+    const [subItemId, setSubItemId] = useState("");
 
-    const { items } = useItemNames();
+    const { data: subitems, isFetching: subLoading } = useSubItems(itemId);
 
-    const { data: subitems } = useSubItems(itemId);
-
-    // Keep the pickers in sync with the node's link (e.g. when loading a
-    // row for edit, or when the link is typed directly).
+    // Keep the pickers in sync with the node's link (loading a row for edit, or a typed link).
     useEffect(() => {
         const parsed = parseLinkParams(node.link);
         setItemId(parsed.itemId);
         setSubItemId(parsed.subItemId);
     }, [node.link]);
 
-    const itemNames = useMemo(() => {
-        if (!items) return [];
-        return items.map(item => ({
-            label: item.ITEMNAME,
-            value: item.ITEMID,
-        }));
-    }, [items]);
+    const subItemOptions = useMemo(
+        () => (Array.isArray(subitems) ? subitems : []).map((s) => ({ label: s.subItemName, value: String(s.subItemId) })),
+        [subitems]
+    );
 
-    const subItemNames = useMemo(() => {
-        if (!subitems) return [];
-        return subitems.map(item => ({
-            label: item.subItemName,
-            value: item.subItemId,
-        }));
-    }, [subitems]);
-
-    const handleSelectItem = (_, val) => {
-        setItemId(val);
+    const handleSelectItem = (val) => {
+        const v = val ? String(val) : "";
+        setItemId(v);
         setSubItemId("");
         const { base } = parseLinkParams(node.link);
-        onUpdate(path, { link: buildLink(base, val, "") });
+        onUpdate(path, { link: buildLink(base, v, "") });
     };
 
-    const handleSelectSubItem = (_, val) => {
-        setSubItemId(val);
+    const handleSelectSubItem = (val) => {
+        const v = val ? String(val) : "";
+        setSubItemId(v);
         const { base } = parseLinkParams(node.link);
-        onUpdate(path, { link: buildLink(base, itemId, val) });
+        onUpdate(path, { link: buildLink(base, itemId, v) });
     };
-
 
     return (
         <div>
             <div
-                className="rounded-md p-3 mb-2 border"
-                style={{ background: bg, borderColor: borderC }}
+                className="mb-[12px] overflow-hidden rounded-xl border border-solid border-border bg-surface"
+                style={{ borderLeft: `3px solid ${tone}` }}
             >
-                {/* Layer strip */}
-                <div className="flex items-center gap-2 mb-3">
-                    <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
-                    <span
-                        className="text-[10px] font-bold uppercase tracking-wider"
-                        style={{ color }}
-                    >
+                <div className="flex items-center gap-2 border-b border-border px-[6px] py-2" style={{ background: tint(tone, 7) }}>
+                    <span className="inline-flex h-5 items-center rounded-full px-2 text-xs font-semibold" style={{ color: tone, background: tint(tone, 14) }}>
                         Layer {depth + 1}
                     </span>
-
+                    <span className="min-w-0 truncate text-xs text-mutedText">
+                        {node.label.trim() || (isRoot ? "Main Menu Item" : "Sub Menu Item")}
+                    </span>
                     {!isRoot && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="danger-ghost"
+                            size="xs"
+                            className="ml-auto"
                             onClick={() => onRemove(path)}
-                            className="ml-auto flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200 bg-red-50 text-red-600 text-[10px] font-semibold"
+                            disabled={disabled}
+                            icon={<X className="h-3.5 w-3.5" />}
                         >
-                            <X size={10} /> Remove
-                        </button>
+                            Remove
+                        </Button>
                     )}
                 </div>
 
-                {/* Fields */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    <InputField
-                        label="Label"
-                        field="label"
-                        required
-                        value={node.label}
-                        onChange={(_, v) => onUpdate(path, { label: v })}
-                        placeholder="e.g. Category"
-                    />
-                    <div>
-                        <label> ItemName </label>
-                        <SelectComboBox
-                            options={itemNames}
-                            value={itemId}
-                            field="itemId"
-                            onChange={handleSelectItem}
+                <div className="flex  flex-col gap-[12px] p-[12px]">
+                    <FormField label="Label" htmlFor={`nt-label-${key}`} required>
+                        <TextInput
+                            id={`nt-label-${key}`}
+                            icon={Tag}
+                            autoFocus={isRoot}
+                            value={node.label}
+                            onChange={(e) => onUpdate(path, { label: e.target.value })}
+                            placeholder={isRoot ? "E.g. Gold" : "E.g. Rings"}
+                            disabled={disabled}
                         />
-                    </div>
+                    </FormField>
 
-                
-                   
-                    {
-                        itemId &&
-                        <div>
-                            <label> SubItemName </label>
-                                <SelectComboBox
-                                    options={subItemNames}
-                                    value={subItemId}
-                                    field="subItemId"
-                                    onChange={handleSelectSubItem}
-                                />
-                        </div>
-                        
-                    }
+                    <FormField label="Item Category" htmlFor={`nt-item-${key}`} hint="Fills The Link For You.">
+                        <SearchSelect
+                            id={`nt-item-${key}`}
+                            options={itemOptions}
+                            value={itemId}
+                            onChange={handleSelectItem}
+                            placeholder="Search Item Categories"
+                            emptyText="No Item Categories Found"
+                            loading={itemsLoading}
+                            disabled={disabled}
+                            icon={Tags}
+                        />
+                    </FormField>
 
-                    <InputField
-                        label="Link / URL"
-                        field="link"
-                        required
-                        value={node.link}
-                        onChange={(_, v) => onUpdate(path, { link: v })}
-                        placeholder="e.g. /product"
-                    />
-                    <InputField
-                        label="Display Order"
-                        field="displayOrder"
-                        type="number"
-                        value={String(node.displayOrder)}
-                        onChange={(_, v) => onUpdate(path, { displayOrder: Number(v) || 0 })}
-                    />
-                    <div>
-                        <label className="text-sm font-medium text-gray-700 block mb-1">Status</label>
-                        <Switch checked={node.active} onChange={(v) => onUpdate(path, { active: v })} label="" />
+                    {itemId && (
+                        <FormField label="Sub Item" htmlFor={`nt-sub-${key}`}>
+                            <SearchSelect
+                                id={`nt-sub-${key}`}
+                                options={subItemOptions}
+                                value={subItemId}
+                                onChange={handleSelectSubItem}
+                                placeholder="Search Sub Items"
+                                emptyText="No Sub Items Found"
+                                loading={subLoading}
+                                disabled={disabled}
+                                icon={Layers}
+                            />
+                        </FormField>
+                    )}
+
+                    <FormField label="Link / URL" htmlFor={`nt-link-${key}`} required>
+                        <TextInput
+                            id={`nt-link-${key}`}
+                            icon={Link2}
+                            value={node.link}
+                            onChange={(e) => onUpdate(path, { link: e.target.value })}
+                            placeholder="E.g. products-page"
+                            disabled={disabled}
+                        />
+                    </FormField>
+
+                    <FormField label="Display Order" htmlFor={`nt-order-${key}`}>
+                        <TextInput
+                            id={`nt-order-${key}`}
+                            icon={ArrowUpDown}
+                            type="number"
+                            min={0}
+                            value={String(node.displayOrder ?? "")}
+                            onChange={(e) => onUpdate(path, { displayOrder: Number(e.target.value) || 0 })}
+                            disabled={disabled}
+                        />
+                    </FormField>
+
+                    <div className={itemId ? "" : "sm:col-span-2"}>
+                        <ToggleField
+                            label="Active"
+                            description={node.active ? "Shown On The Website." : "Hidden From The Website."}
+                            checked={!!node.active}
+                            onChange={(v) => onUpdate(path, { active: v })}
+                            disabled={disabled}
+                        />
                     </div>
                 </div>
 
-                {/* Add child — max 4 layers */}
-                {depth < 3 && (
-                    <div className="flex mt-3">
+                {depth < MAX_DEPTH - 1 && (
+                    <div className="px-[12px] pb-[12px]">
                         <button
                             type="button"
                             onClick={() => onAddChild(path)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed text-[10px] font-bold"
-                            style={{ borderColor: color, color }}
+                            disabled={disabled}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed bg-transparent px-2.5 py-1 text-xs font-medium transition hover:opacity-80 disabled:opacity-50"
+                            style={{ borderColor: tint(tone, 55), color: tone }}
                         >
-                            <Plus size={10} /> Add Sub-layer
+                            <Plus className="h-3.5 w-3.5" /> Add Sub Menu (Layer {depth + 2})
                         </button>
                     </div>
                 )}
             </div>
 
-            {/* Recursive children */}
             {node.subLayers.length > 0 && (
-                <div className="ml-5 pl-4 border-l-2" style={{ borderColor: borderC }}>
+                <div className="ml-[6px] border-0 border-l-2 border-solid pl-[8px] sm:ml-[12px] sm:pl-[8px]" style={{ borderColor: tint(tone, 30) }}>
                     {node.subLayers.map((child, i) => (
                         <TreeNodeEditor
                             key={i}
                             node={child}
                             path={[...path, i]}
                             depth={depth + 1}
+                            itemOptions={itemOptions}
+                            itemsLoading={itemsLoading}
                             onUpdate={onUpdate}
                             onAddChild={onAddChild}
                             onRemove={onRemove}
+                            disabled={disabled}
                         />
                     ))}
                 </div>
@@ -288,48 +314,20 @@ function TreeNodeEditor({ node, path, depth, onUpdate, onAddChild, onRemove }) {
 // ─── Cell renderers ────────────────────────────────────────────────────────────
 
 function LabelCell({ row }) {
-    const color = LAYER_COLORS[row.depth] ?? "#6b7280";
     return (
-        <div className="flex items-center" style={{ paddingLeft: row.depth * 20 }}>
-            {row.depth > 0 && (
-                <span className="mr-2 flex-shrink-0" style={{ color: LAYER_BORDER[row.depth - 1] ?? "#e5e7eb" }}>
-                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                        <path d="M1 0 L1 7 L14 7" stroke="currentColor" strokeWidth="1.5" />
-                    </svg>
-                </span>
-            )}
-            <span className="w-[7px] h-[7px] rounded-full mr-2 flex-shrink-0" style={{ background: color }} />
-            <span className={`text-xs ${row.isRoot ? "font-bold" : "font-medium"} text-gray-800`}>
-                {row.label}
-            </span>
+        <div className="flex items-center gap-1.5" style={{ paddingLeft: row.depth * 18 }}>
+            {row.depth > 0 && <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-mutedText" />}
+            <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: layerTone(row.depth) }} />
+            <span className={`text-xs text-primaryText ${row.isRoot ? "font-semibold" : "font-medium"}`}>{row.label}</span>
         </div>
     );
 }
 
 function LayerBadge({ row }) {
-    const color = LAYER_COLORS[row.depth] ?? "#6b7280";
-    const bg = LAYER_BG[row.depth] ?? "#f9fafb";
-    const bdr = LAYER_BORDER[row.depth] ?? "#e5e7eb";
+    const tone = layerTone(row.depth);
     return (
-        <span
-            className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border"
-            style={{ background: bg, borderColor: bdr, color }}
-        >
-            L{row.layer}
-        </span>
-    );
-}
-
-function StatusBadge({ row }) {
-    const on = row.active !== false;
-    return (
-        <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                on ? "bg-violet-50 border-violet-200 text-violet-600" : "bg-gray-50 border-gray-200 text-gray-400"
-            }`}
-        >
-            {on ? <Check size={10} /> : <X size={10} />}
-            {on ? "Active" : "Inactive"}
+        <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold" style={{ color: tone, background: tint(tone, 12) }}>
+            Layer {row.layer}
         </span>
     );
 }
@@ -338,7 +336,7 @@ function StatusBadge({ row }) {
 
 export default function NavigationTreeMaster({
     title = "Header Management",
-    description = "Build and manage navigation header menus",
+    description = "Build And Manage The Website's Header Menus",
     useGetAll,
     useCreate,
     useUpdate,
@@ -346,38 +344,78 @@ export default function NavigationTreeMaster({
 }) {
     const [tree, setTree] = useState(emptyNode());
     const [editId, setEditId] = useState(null);
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const [formError, setFormError] = useState("");
     const [search, setSearch] = useState("");
+    const enterNav = useEnterToNext();
 
     const { data: apiData, isLoading, refetch } = useGetAll();
-    const records = apiData?.data ?? apiData ?? [];
+    const records = useMemo(() => {
+        const list = apiData?.data ?? apiData ?? [];
+        return Array.isArray(list) ? list : [];
+    }, [apiData]);
 
     const createMutation = useCreate();
     const updateMutation = useUpdate();
     const deleteMutation = useDelete();
 
-    const reset = () => {
+    // Item names are loaded once here and shared by every layer in the drawer.
+    const { items, loading: itemsLoading } = useItemNames();
+    const itemOptions = useMemo(
+        () => (items || []).map((i) => ({ label: i.ITEMNAME, value: String(i.ITEMID) })),
+        [items]
+    );
+
+    const isEdit = editId !== null;
+    const isSaving = createMutation.isPending || updateMutation.isPending;
+    const noun = title.split(" ")[0];
+
+    const openNew = () => {
         setTree(emptyNode());
         setEditId(null);
+        setFormError("");
+        setDrawerOpen(true);
+    };
+
+    const closeDrawer = () => {
+        if (isSaving) return;
+        setDrawerOpen(false);
+        setFormError("");
+    };
+
+    const resetForm = () => {
+        setTree(editId !== null ? responseToNode(records.find((r) => r.id === editId) ?? emptyNode()) : emptyNode());
+        setFormError("");
     };
 
     const handleUpdate = (path, patch) => setTree((prev) => updateAt(prev, path, patch));
     const handleAddChild = (path) => setTree((prev) => addChildAt(prev, path));
     const handleRemove = (path) => setTree((prev) => removeAt(prev, path));
 
-    const handleSave = () => {
-        if (!tree.label.trim()) return;
+    const handleSave = (e) => {
+        e?.preventDefault?.();
+        const miss = findMissing(tree);
+        if (miss) return setFormError(`Fill The ${miss.field} On Layer ${miss.depth + 1}.`);
+        setFormError("");
         const payload = assignLayers(tree);
-        if (editId !== null) {
-            updateMutation.mutate({ id: editId, data: payload }, { onSuccess: reset });
-        } else {
-            createMutation.mutate(payload, { onSuccess: reset });
-        }
+        const done = {
+            onSuccess: () => {
+                setDrawerOpen(false);
+                setTree(emptyNode());
+                setEditId(null);
+                refetch?.();
+            },
+            onError: (err) => setFormError(err?.response?.data?.message || err?.response?.data?.error || err?.message || "Could Not Save. Try Again."),
+        };
+        if (isEdit) updateMutation.mutate({ id: editId, data: payload }, done);
+        else createMutation.mutate(payload, done);
     };
 
     const handleEdit = (row) => {
         setTree(responseToNode(row._raw));
         setEditId(row._raw.id);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        setFormError("");
+        setDrawerOpen(true);
     };
 
     const handleDelete = (row) => {
@@ -386,19 +424,15 @@ export default function NavigationTreeMaster({
         deleteMutation.mutate(row.id, { onSuccess: () => refetch() });
     };
 
-    const isSaving = createMutation.isPending || updateMutation.isPending;
     const flatRows = useMemo(() => flattenNodes(records), [records]);
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
         if (!q) return flatRows;
-        return flatRows.filter(
-            (r) => r.label?.toLowerCase().includes(q) || r.link?.toLowerCase().includes(q)
-        );
+        return flatRows.filter((r) => r.label?.toLowerCase().includes(q) || r.link?.toLowerCase().includes(q));
     }, [flatRows, search]);
-    const noun = title.split(" ")[0];
 
     const headers = [
-        { key: "index", label: "#", align: "center" },
+        { key: "index", label: "S.No", align: "center" },
         { key: "label", label: "Label" },
         { key: "link", label: "Link" },
         { key: "layer", label: "Layer", align: "center" },
@@ -406,49 +440,48 @@ export default function NavigationTreeMaster({
         { key: "actions", label: "Actions", align: "center" },
     ];
 
-    const renderCell = (key, row, _themeMode, _next, index) => {
+    const renderCell = (key, row, index) => {
         switch (key) {
             case "index":
-                return <span className="text-[10px] font-bold text-gray-400">{String(index + 1).padStart(2, "0")}</span>;
+                return <span className="text-xs text-mutedText">{index + 1}</span>;
             case "label":
                 return <LabelCell row={row} />;
             case "link":
                 return (
-                    <span className="flex items-center gap-1 text-xs text-gray-500">
-                        <Link2 size={11} className="text-gray-400" /> {row.link}
+                    <span className="inline-flex items-center gap-1 text-xs text-secondaryText">
+                        <Link2 className="h-3 w-3 shrink-0 text-mutedText" /> {row.link}
                     </span>
                 );
             case "layer":
                 return <LayerBadge row={row} />;
             case "active":
-                return <StatusBadge row={row} />;
+                return row.active !== false ? (
+                    <Badge tone="success"><Check className="h-3 w-3" /> Active</Badge>
+                ) : (
+                    <Badge tone="neutral"><X className="h-3 w-3" /> Inactive</Badge>
+                );
             case "actions":
                 return (
-                    <div className="flex gap-1.5 justify-center items-center">
+                    <div className="flex items-center justify-center gap-1.5">
                         {row.isRoot && (
-                            <button
-                                type="button"
-                                onClick={() => handleEdit(row)}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded-full border text-gray-600 text-[10px] font-semibold"
-                            >
-                                <Pencil size={10} /> Edit
-                            </button>
+                            <Button variant="outline" size="xs" onClick={() => handleEdit(row)} icon={<Pencil className="h-3 w-3" />}>
+                                Edit
+                            </Button>
                         )}
                         {row.hasChildren ? (
-                            <span
-                                className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-600 text-[10px] font-semibold cursor-not-allowed"
-                                title="Delete all sub-layers first before deleting this item"
-                            >
-                                <AlertTriangle size={10} /> Delete children first
+                            <span title="Delete All Sub Menus First, Then This One.">
+                                <Badge tone="warning"><AlertTriangle className="h-3 w-3" /> Delete Sub Menus First</Badge>
                             </span>
                         ) : (
-                            <button
-                                type="button"
+                            <Button
+                                variant="danger-ghost"
+                                size="xs"
                                 onClick={() => handleDelete(row)}
-                                className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600 text-[10px] font-semibold"
+                                disabled={deleteMutation.isPending}
+                                icon={<Trash2 className="h-3 w-3" />}
                             >
-                                <Trash2 size={10} /> Delete
-                            </button>
+                                Delete
+                            </Button>
                         )}
                     </div>
                 );
@@ -458,98 +491,79 @@ export default function NavigationTreeMaster({
     };
 
     return (
-        <div className="bg-white min-h-screen p-5">
-            {/* Page header */}
-            <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-[var(--primary-color)] rounded-md flex items-center justify-center text-white flex-shrink-0">
-                        <LayoutList size={18} />
+        <FormPage
+            title={title}
+            subtitle={description}
+            icon={LayoutList}
+            badge={<Badge tone="primary">{flatRows.length} {flatRows.length === 1 ? "Item" : "Items"}</Badge>}
+            actions={
+                <Button size="sm" onClick={openNew} icon={<Plus className="h-4 w-4" />}>
+                    Add {noun} Menu
+                </Button>
+            }
+            className="!max-w-none"
+        >
+            <section className="rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                <div className="mb-[12px] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                        <h2 className="m-0 text-sm font-semibold text-primaryText">Saved {noun} Menus</h2>
+                        <p className="m-0 mt-0.5 text-xs text-mutedText">Edit A Main Menu To Change Its Whole Tree. Delete Sub Menus Before Their Parent.</p>
                     </div>
-                    <div>
-                        <p className="text-sm font-bold text-gray-800 leading-tight">{title}</p>
-                        <p className="text-[10px] text-gray-400">{description}</p>
-                    </div>
+                    <SearchInput value={search} onChange={setSearch} placeholder="Search Label Or Link" className="w-full sm:w-[260px]" />
                 </div>
-                <div className="px-3 py-1 bg-violet-50 rounded-full border border-violet-200">
-                    <span className="text-[10px] font-bold text-[var(--primary-color)]">
-                        {flatRows.length} total items
-                    </span>
-                </div>
-            </div>
-
-            {/* Form card */}
-            <div className="bg-white border rounded-lg overflow-hidden shadow-sm mb-4">
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-violet-50 border-b-2 border-violet-200">
-                    <LayoutList size={13} className="text-[var(--primary-color)]" />
-                    <span className="text-[10px] font-bold text-[var(--primary-color)] uppercase tracking-wider">
-                        {editId !== null ? `Edit ${noun} Tree` : `New ${noun} Tree`}
-                    </span>
-                    <span className="text-[10px] text-gray-400 ml-2">
-                        — build the full navigation tree and save it at once
-                    </span>
-                </div>
-
-                <div className="p-4">
-                    <TreeNodeEditor
-                        node={tree}
-                        path={[]}
-                        depth={0}
-                        onUpdate={handleUpdate}
-                        onAddChild={handleAddChild}
-                        onRemove={handleRemove}
-                    />
-
-                    <div className="flex gap-2 justify-end mt-4 flex-wrap">
-                        {editId !== null && (
-                            <button
-                                type="button"
-                                onClick={reset}
-                                className="text-[10px] px-3 py-1.5 border rounded-full text-gray-500"
-                            >
-                                Cancel
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            onClick={reset}
-                            className="flex items-center gap-1.5 text-[10px] font-bold px-3 py-1.5 border rounded-full text-gray-600"
-                        >
-                            <RotateCcw size={11} /> Reset
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleSave}
-                            disabled={isSaving}
-                            className="flex items-center gap-1.5 text-[10px] font-bold px-3 py-1.5 rounded-full bg-[var(--primary-color)] text-white disabled:opacity-50"
-                        >
-                            <Plus size={11} />
-                            {isSaving ? "Saving..." : editId !== null ? `Update ${noun}` : `Save ${noun}`}
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {/* Search */}
-            <div className="relative mb-2 max-w-xs">
-                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search label or link…"
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--primary-color)]/20"
+                <BannerTable
+                    headers={headers}
+                    data={filteredRows}
+                    renderCell={(key, row) => renderCell(key, row, filteredRows.indexOf(row))}
+                    emptyMessage={search ? "No Menus Match Your Search." : `No ${noun} Menus Yet. Use Add ${noun} Menu To Create One.`}
+                    loading={isLoading}
                 />
-            </div>
+            </section>
 
-            {/* Records table */}
-            <BannerTable
-                title={`Saved ${noun}s`}
-                subtitle="Rows with children must have all sub-layers deleted before they can be removed"
-                headers={headers}
-                data={filteredRows}
-                renderCell={(key, row) => renderCell(key, row, null, null, filteredRows.indexOf(row))}
-                emptyMessage={`No ${noun.toLowerCase()}s yet. Add one above.`}
-                loading={isLoading}
-            />
-        </div>
+            <FormShell
+                variant="drawer"
+                open={drawerOpen}
+                onClose={closeDrawer}
+                busy={isSaving}
+                title={isEdit ? `Edit ${noun} Menu` : `Add ${noun} Menu`}
+                subtitle={`Build The Whole Menu Tree Here (Up To ${MAX_DEPTH} Layers) And Save It At Once. ${countNodes(tree)} ${countNodes(tree) === 1 ? "Item" : "Items"}.`}
+                formId={FORM_ID}
+                onSubmit={handleSave}
+                onKeyDown={enterNav}
+                left={
+                    <>
+                        <Button variant="outline" size="sm" onClick={resetForm} disabled={isSaving} icon={<RotateCcw className="h-3.5 w-3.5" />}>
+                            Reset
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={closeDrawer} disabled={isSaving} icon={<X className="h-3.5 w-3.5" />}>
+                            Cancel
+                        </Button>
+                    </>
+                }
+                submit={
+                    <Button type="submit" form={FORM_ID} size="sm" loading={isSaving} icon={<Save className="h-4 w-4" />}>
+                        {isSaving ? "Saving…" : isEdit ? `Update ${noun} Menu` : `Save ${noun} Menu`}
+                    </Button>
+                }
+                size="md"
+            >
+                {formError && (
+                    <FormAlert type="error" onClose={() => setFormError("")}>
+                        {formError}
+                    </FormAlert>
+                )}
+                <TreeNodeEditor
+                    node={tree}
+                    path={[]}
+                    depth={0}
+                    itemOptions={itemOptions}
+                    itemsLoading={itemsLoading}
+                    onUpdate={handleUpdate}
+                    onAddChild={handleAddChild}
+                    onRemove={handleRemove}
+                    disabled={isSaving}
+                />
+            </FormShell>
+        </FormPage>
     );
 }

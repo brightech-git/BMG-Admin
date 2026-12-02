@@ -10,7 +10,7 @@ const StatusBadge = ({ status }) => {
 };
 
 /** Latest orders in the chosen range. Rows open the order's tracking page. */
-const RecentOrdersCard = ({ orders, loading, days }) => {
+const RecentOrdersCard = ({ orders, loading, days, title = 'Recent Orders', subtitle, viewAllTo = '/admin/order/today' }) => {
     const navigate = useNavigate();
     const open = (o) => navigate(`/admin/track/order/${o.orderId}`);
 
@@ -18,18 +18,18 @@ const RecentOrdersCard = ({ orders, loading, days }) => {
         <Card>
             <CardHeader
                 icon={<IconTile icon={ClipboardList} size="sm" />}
-                title="Recent orders"
-                subtitle={`Newest orders from the last ${days} days`}
+                title={title}
+                subtitle={subtitle ?? `Newest Orders From The Last ${days} Days`}
                 actions={
-                    <Button variant="outline" size="sm" iconRight={<ArrowUpRight className="h-3.5 w-3.5" />} onClick={() => navigate('/admin/order/today')}>
-                        View all
+                    <Button variant="outline" size="sm" iconRight={<ArrowUpRight className="h-3.5 w-3.5" />} onClick={() => navigate(viewAllTo)}>
+                        View All
                     </Button>
                 }
             />
             {loading ? (
                 <div className="space-y-2 p-[16px]">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
             ) : !orders.length ? (
-                <EmptyState title="No orders in this range" description="Try a longer range above." />
+                <EmptyState title="No Orders In This Range" description="Try A Longer Range Above." />
             ) : (
                 <>
                     {/* Desktop table */}
@@ -37,10 +37,10 @@ const RecentOrdersCard = ({ orders, loading, days }) => {
                         <table className="w-full border-collapse text-xs">
                             <thead>
                                 <tr className="bg-surface-muted text-left text-mutedText">
-                                    <th className="px-[16px] py-2.5 font-medium">Order</th>
+                                    <th className="px-[16px] py-2.5 font-medium">Order ID</th>
                                     <th className="px-[16px] py-2.5 font-medium">Customer</th>
                                     <th className="px-[16px] py-2.5 font-medium">Date</th>
-                                    <th className="px-[16px] py-2.5 font-medium">Payment</th>
+                                    <th className="px-[16px] py-2.5 font-medium">Payment Mode</th>
                                     <th className="px-[16px] py-2.5 font-medium">Status</th>
                                     <th className="px-[16px] py-2.5 text-right font-medium">Amount</th>
                                 </tr>

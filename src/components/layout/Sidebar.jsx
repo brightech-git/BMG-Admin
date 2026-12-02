@@ -22,6 +22,20 @@ const findAncestorIds = (nodes, targetPath, trail = []) => {
   return null;
 };
 
+/** Ids of the groups that contain the node with this id (not including the node). */
+const findTrailToId = (nodes, targetId, trail = []) => {
+  for (const node of nodes) {
+    if (node.id === targetId) return trail;
+    if (node.children) {
+      const result = findTrailToId(node.children, targetId, [...trail, node.id]);
+      if (result) return result;
+    }
+  }
+  return null;
+};
+
+const toOpenMap = (ids) => Object.fromEntries(ids.map((id) => [id, true]));
+
 const Label = ({ show, children, className }) => (
   <AnimatePresence initial={false}>
     {show && (
@@ -193,16 +207,20 @@ const Sidebar = ({ isOpen: isPinned, toggleSidebar }) => {
   useEffect(() => {
     const ancestors = findAncestorIds(visibleMenu, location.pathname) ?? [];
     if (!ancestors.length) return;
-    setExpandedMap((prev) => {
-      const next = { ...prev };
-      ancestors.forEach((id) => {
-        next[id] = true;
-      });
-      return next;
-    });
+    // Only the current page's groups stay open; the module you left closes.
+    setExpandedMap(toOpenMap(ancestors));
   }, [location.pathname, visibleMenu]);
 
-  const toggleNode = (id) => setExpandedMap((prev) => ({ ...prev, [id]: !prev[id] }));
+  // Accordion: opening a module closes the others at the same level (and everything inside them).
+  const toggleNode = (id) =>
+    setExpandedMap((prev) => {
+      if (prev[id]) {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      return toOpenMap([...(findTrailToId(visibleMenu, id) ?? []), id]);
+    });
 
   const handleLinkClick = () => {
     if (isMobile) toggleSidebar();

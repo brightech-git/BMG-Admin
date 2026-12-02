@@ -16,7 +16,7 @@ export const useAllOrders = (page, size) => {
 // 🔹 4. Update Order Status (mutation)
 export const useUpdateOrderStatus = () => {
     return useMutation({
-        mutationFn: (payload) => updateStatus(payload),
+        mutationFn: ({ onUploadProgress, ...payload }) => updateStatus(payload, { onUploadProgress }),
     });
     
 };

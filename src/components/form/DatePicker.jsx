@@ -40,6 +40,7 @@ export const DatePicker = ({
                 id={id}
                 ref={anchor}
                 type="button"
+                data-enter-stop=""
                 disabled={disabled}
                 onClick={() => {
                     setOpen((o) => !o);

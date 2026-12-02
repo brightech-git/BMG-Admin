@@ -1037,10 +1037,154 @@
 /* Page area beside the sidebar: narrows when the sidebar is pinned open */
 .as-main {
   min-width: 0;
+  padding: 1px !important;
   transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Peeking (hover) floats above the page with a stronger shadow */
 .as-sidebar.is-peek {
   box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.55), inset 0 0 0 1px var(--sidebar-line);
+}
+
+/* ═════════════════ Brand header skin (2026-12-02) ═════════════════
+   Theme-coloured gradient bar with glass controls. Follows every preset
+   through --primary-color; dark mode deepens the gradient. */
+.as-header {
+  --hdr-glass: rgba(255, 255, 255, 0.14);
+  --hdr-glass-hover: rgba(255, 255, 255, 0.24);
+  --hdr-line: rgba(255, 255, 255, 0.24);
+  --hdr-text: #ffffff;
+  --hdr-text-soft: rgba(255, 255, 255, 0.78);
+  background:
+    radial-gradient(90% 180% at 0% 0%, rgba(255, 255, 255, 0.18) 0%, transparent 42%),
+    radial-gradient(60% 160% at 100% 100%, rgba(0, 0, 0, 0.14) 0%, transparent 55%),
+    linear-gradient(100deg,
+      color-mix(in srgb, var(--primary-color) 72%, #000) 0%,
+      var(--primary-color) 52%,
+      color-mix(in srgb, var(--primary-color) 84%, #fff) 100%);
+  backdrop-filter: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--primary-color) 85%, #000);
+}
+
+.as-header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5) 30%, rgba(255, 255, 255, 0.5) 70%, transparent);
+  pointer-events: none;
+}
+
+.as-header.is-scrolled {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 14px 32px -16px color-mix(in srgb, var(--primary-color) 70%, #000);
+}
+
+.dark .as-header {
+  background:
+    radial-gradient(90% 180% at 0% 0%, color-mix(in srgb, var(--primary-color) 30%, transparent) 0%, transparent 45%),
+    linear-gradient(100deg,
+      color-mix(in srgb, var(--primary-color) 42%, #0b0d12) 0%,
+      color-mix(in srgb, var(--primary-color) 58%, #0b0d12) 55%,
+      color-mix(in srgb, var(--primary-color) 40%, #0b0d12) 100%);
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.8);
+}
+
+/* Brand */
+.as-header .as-brand-tile {
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 6px 16px -8px rgba(0, 0, 0, 0.45);
+}
+.as-header .as-brand-name { color: var(--hdr-text); letter-spacing: 0.01em; }
+.as-header .as-brand-sub { color: var(--hdr-text-soft); }
+.as-header .as-header-divider { background: var(--hdr-line); }
+
+/* Breadcrumb */
+.as-header .as-crumb,
+.as-header .as-crumb-sep,
+.as-header .as-crumb-home { color: var(--hdr-text-soft); }
+.as-header .as-crumb-sep { opacity: 0.7; }
+.as-header .as-crumb-link:hover { color: var(--hdr-text); }
+.as-header .as-crumb-home:hover { background: var(--hdr-glass); color: var(--hdr-text); }
+.as-header .as-crumb-current {
+  color: var(--primary-color);
+  background: #ffffff;
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.35);
+}
+.dark .as-header .as-crumb-current {
+  color: var(--hdr-text);
+  background: var(--hdr-glass-hover);
+  box-shadow: inset 0 0 0 1px var(--hdr-line);
+}
+
+/* Glass controls: menu toggle, bell, theme, search */
+.as-header .as-icon-btn,
+.as-header .tp-trigger {
+  border-color: var(--hdr-line);
+  background: var(--hdr-glass);
+  color: var(--hdr-text);
+}
+.as-header .as-icon-btn:hover,
+.as-header .as-icon-btn.is-open,
+.as-header .tp-trigger:hover,
+.as-header .tp-trigger.is-open {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: var(--hdr-glass-hover);
+  color: var(--hdr-text);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+.as-header .as-icon-btn-sm {
+  border-color: transparent;
+  background: transparent;
+}
+
+.as-header .as-search-trigger {
+  border-color: var(--hdr-line);
+  background: var(--hdr-glass);
+  color: var(--hdr-text-soft);
+}
+.as-header .as-search-trigger:hover {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: var(--hdr-glass-hover);
+  color: var(--hdr-text);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16);
+}
+.as-header .as-search-trigger .as-kbd {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--hdr-text);
+}
+
+.as-header .as-badge {
+  border-color: color-mix(in srgb, var(--primary-color) 80%, #000);
+  background: #ffffff;
+  color: var(--primary-color);
+}
+.as-header .as-icon-btn > .as-dot {
+  border-color: var(--primary-color);
+  background: #ffffff;
+}
+
+/* Profile */
+.as-header .as-profile:hover,
+.as-header .as-profile.is-open {
+  border-color: var(--hdr-line);
+  background: var(--hdr-glass);
+}
+.as-header .as-profile > .as-avatar {
+  background: #ffffff;
+  color: var(--primary-color);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
+}
+.as-header .as-profile-name { color: var(--hdr-text); }
+.as-header .as-profile-role,
+.as-header .as-profile-chev { color: var(--hdr-text-soft); }
+
+/* Printing a page (e.g. Order Details > Print): only the page content, full width. */
+@media print {
+  .as-header,
+  .as-sidebar { display: none !important; }
+  .as-main { margin: 0 !important; padding: 0 !important; }
+  html, body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

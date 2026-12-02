@@ -9,12 +9,9 @@ export async function comboService(payload){
 }
 
 export async function updateCombo({id,payload}){
-    try{
-        const res = await axiosInstance.put(`/combo/${id}` , payload)
-    }
-    catch(err){
-
-    }
+    // Backend route is PUT /api/v1/combos/{comboId} (the old /combo/{id} path does not exist).
+    const res = await axiosInstance.put(`/combos/${id}` , payload)
+    return res.data;
 }
 
 

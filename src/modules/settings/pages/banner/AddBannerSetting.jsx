@@ -1,57 +1,26 @@
+// Add / edit a banner setting (how a banner section looks on the website): /admin/banner/setting/add.
+// Edit mode comes from location.state { mode: 'edit', data }.
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import PropTypes from "prop-types";
 import {
-    ArrowLeft,
-    Check,
-    Eye,
-    Grid3X3,
-    Image,
-    Images,
-    Layers3,
-    LayoutTemplate,
-    Monitor,
-    RotateCcw,
-    Save,
-    Settings2,
-    Smartphone,
-    Tablet,
+    ArrowUpDown, Check, Columns3, Eye, Filter, Grid3X3, Image, Images, KeyRound, Layers3, LayoutTemplate,
+    Monitor, Palette, Proportions, RotateCcw, Save, Settings2, Smartphone, SlidersHorizontal, Tablet, Type, X,
 } from "lucide-react";
-import {
-    useCreateBannerSetting,
-    useUpdateBannerSetting,
-} from "../../hooks/useBannerSettings";
+import { useCreateBannerSetting, useUpdateBannerSetting } from "../../hooks/useBannerSettings";
 import { useGetAllFilterSettings } from "../../../../hooks/useFilterSetting";
-import Snackbar from "../../../../components/ui/Snackbar";
-import ComboBox from "../../../../components/ui/ComboBox";
-import { Switch } from "../../../../components/ui/Switch";
 import { parseLayoutString } from "../../../../utils/parseLayout";
+import { cn } from "../../../../utils/cn";
+import { Button } from "../../../../components/ui/Button";
+import {
+    FormActions, FormAlert, FormField, FormPage, FormSection, SearchSelect, SelectInput, TextArea, TextInput,
+    ToggleField, useEnterToNext,
+} from "../../../../components/form";
 
 const BANNER_TYPES = [
-    {
-        id: "normal",
-        label: "Normal Banner",
-        icon: Image,
-        description: "Single-row banner section without carousel controls.",
-    },
-    {
-        id: "carousel",
-        label: "Carousel",
-        icon: Images,
-        description: "Scrollable banner strip with optional auto play.",
-    },
-    {
-        id: "grid",
-        label: "Grid",
-        icon: Grid3X3,
-        description: "Structured desktop and mobile layouts.",
-    },
-    {
-        id: "category",
-        label: "Category Banner",
-        icon: Layers3,
-        description: "Banner collection connected with a filter key.",
-    },
+    { id: "normal", label: "Normal Banner", icon: Image, description: "One Row Of Banners, No Sliding." },
+    { id: "carousel", label: "Carousel", icon: Images, description: "A Sliding Strip, With Optional Auto Play." },
+    { id: "grid", label: "Grid", icon: Grid3X3, description: "Set Columns For Desktop And Mobile." },
+    { id: "category", label: "Category Banner", icon: Layers3, description: "A Grid Linked To A Filter Key." },
 ];
 
 const INITIAL_FORM = {
@@ -75,77 +44,12 @@ const INITIAL_FORM = {
     scrollable: true,
     infinite: false,
     dots: false,
-    visibleCount: {
-        desktop: 3,
-        tablet: 2,
-        mobile: 1,
-    },
+    visibleCount: { desktop: 3, tablet: 2, mobile: 1 },
     scrollInterval: 3000,
 };
 
-const FieldRow = ({ label, required, children, hint }) => (
-    <div className="space-y-1.5">
-        <label className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-            {label}{required && <span className="ml-0.5 text-red-500">*</span>}
-        </label>
-        {children}
-        {hint && <p className="text-[11px] text-gray-400">{hint}</p>}
-    </div>
-);
-
-FieldRow.propTypes = {
-    label: PropTypes.string.isRequired,
-    required: PropTypes.bool,
-    children: PropTypes.node.isRequired,
-    hint: PropTypes.string,
-};
-
-const Section = ({ icon: Icon, title, children }) => (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="mb-4 flex items-center gap-2 border-b border-gray-100 pb-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--active-bg)] text-[var(--primary-color)]">
-                <Icon size={16} />
-            </span>
-            <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
-        </div>
-        {children}
-    </section>
-);
-
-Section.propTypes = {
-    icon: PropTypes.elementType.isRequired,
-    title: PropTypes.string.isRequired,
-    children: PropTypes.node.isRequired,
-};
-
-const DeviceCountInput = ({ icon: Icon, label, value, onChange, disabled }) => (
-    <div className="rounded-lg border border-gray-100 bg-gray-50 p-3">
-        <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-gray-500">
-            <Icon size={13} />
-            {label}
-        </label>
-        <select
-            value={value}
-            onChange={(e) => onChange(Number(e.target.value))}
-            disabled={disabled}
-            className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15 disabled:opacity-60"
-        >
-            {[1, 2, 3, 4, 5, 6, 8, 10].map((count) => (
-                <option key={count} value={count}>
-                    {count} {count === 1 ? "item" : "items"}
-                </option>
-            ))}
-        </select>
-    </div>
-);
-
-DeviceCountInput.propTypes = {
-    icon: PropTypes.elementType.isRequired,
-    label: PropTypes.string.isRequired,
-    value: PropTypes.number.isRequired,
-    onChange: PropTypes.func.isRequired,
-    disabled: PropTypes.bool,
-};
+const COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: `${n} ${n === 1 ? "Item" : "Items"}` }));
+const INTERVAL_OPTIONS = [1000, 2000, 3000, 4000, 5000].map((ms) => ({ value: ms, label: `${ms / 1000} Seconds` }));
 
 const parseVisibleCount = (value) => {
     if (!value) return INITIAL_FORM.visibleCount;
@@ -162,7 +66,7 @@ const parseVisibleCount = (value) => {
     }
 };
 
-const columnsToText = (columns) => Array.isArray(columns) ? columns.join(",") : "";
+const columnsToText = (columns) => (Array.isArray(columns) ? columns.join(",") : "");
 
 const textToColumns = (value) =>
     value
@@ -177,44 +81,44 @@ const getTypeFromData = (data) => {
     return "normal";
 };
 
+const HEX = /^#[0-9a-f]{6}$/i;
+
 const AddBannerSetting = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const stateData = location.state || {};
     const mode = stateData.mode || "add";
+    const isEdit = mode === "edit";
     const initialData = stateData.data || null;
+    const enterNav = useEnterToNext();
 
     const [form, setForm] = useState(INITIAL_FORM);
-    const [activeTab, setActiveTab] = useState("type");
     const [desktopColumnsText, setDesktopColumnsText] = useState("");
     const [mobileColumnsText, setMobileColumnsText] = useState("");
-    const [snackbar, setSnackbar] = useState({ open: false, message: "", type: "info", title: "" });
+    const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
 
     const createMutation = useCreateBannerSetting();
     const updateMutation = useUpdateBannerSetting();
-    const { data: filterSettings } = useGetAllFilterSettings();
+    const { data: filterSettings, isLoading: filtersLoading } = useGetAllFilterSettings();
 
     const isSubmitting = createMutation.isPending || updateMutation.isPending;
     const isGridType = form.bannerType === "grid" || form.bannerType === "category";
     const isCarouselType = form.bannerType === "carousel";
     const usesVisibleItems = form.bannerType === "normal" || form.bannerType === "carousel";
-    // const needsFilterKey = form.bannerType === "category";
-    const canUseDetailTabs = !!form.bannerType;
+    const hasType = !!form.bannerType;
 
     const filterOptions = useMemo(() => {
         const list = Array.isArray(filterSettings?.data) ? filterSettings.data : [];
         return list.map((item) => ({
             label: item.filterKey || item.filterLabel || `Key ${item.id}`,
-            value: item.id,
+            value: String(item.id),
+            id: item.id,
         }));
     }, [filterSettings?.data]);
 
-    const selectedFilterOption = useMemo(() =>
-        filterOptions.find((item) => String(item.value) === String(form.filterKey)) || null
-    , [filterOptions, form.filterKey]);
-
     useEffect(() => {
-        if (mode !== "edit" || !initialData) return;
+        if (!isEdit || !initialData) return;
 
         const desktopLayout = parseLayoutString(initialData.desktopLayout);
         const mobileLayout = parseLayoutString(initialData.mobileLayout);
@@ -247,37 +151,26 @@ const AddBannerSetting = () => {
         });
         setDesktopColumnsText(columnsToText(desktopLayout.columns));
         setMobileColumnsText(columnsToText(mobileLayout.columns));
-        setActiveTab("general");
-    }, [mode, initialData]);
+    }, [isEdit, initialData]);
 
-    const updateField = (field, value) => {
-        setForm((prev) => ({ ...prev, [field]: value }));
-    };
+    const updateField = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
 
     const handleTypeSelect = (bannerType) => {
         setForm((prev) => ({
             ...prev,
             bannerType,
-            filterKey: bannerType === "category" ? prev.filterKey : "",
-            scrollable: bannerType === "carousel" ? true : false,
+            scrollable: bannerType === "carousel",
             autoscroll: bannerType === "carousel" ? prev.autoscroll : false,
             infinite: bannerType === "carousel" ? prev.infinite : false,
             dots: bannerType === "carousel" ? prev.dots : false,
             desktopLayout: bannerType === "grid" || bannerType === "category" ? prev.desktopLayout : INITIAL_FORM.desktopLayout,
             mobileLayout: bannerType === "grid" || bannerType === "category" ? prev.mobileLayout : INITIAL_FORM.mobileLayout,
         }));
-        setActiveTab("general");
+        setError("");
     };
 
-    const handleVisibleCountChange = (device, value) => {
-        setForm((prev) => ({
-            ...prev,
-            visibleCount: {
-                ...prev.visibleCount,
-                [device]: value,
-            },
-        }));
-    };
+    const handleVisibleCountChange = (device, value) =>
+        setForm((prev) => ({ ...prev, visibleCount: { ...prev.visibleCount, [device]: Number(value) } }));
 
     const handleColumnsTextChange = (device, value) => {
         const columns = textToColumns(value);
@@ -294,27 +187,26 @@ const AddBannerSetting = () => {
         setForm(INITIAL_FORM);
         setDesktopColumnsText("");
         setMobileColumnsText("");
-        setActiveTab("type");
-    };
-
-    const showError = (message) => {
-        setSnackbar({ open: true, message, type: "error", title: "Error" });
+        setError("");
+        setSuccess("");
     };
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        setError("");
+        setSuccess("");
 
-        if (!form.bannerType) return showError("Please choose a banner type.");
-        if (!form.imageKey.trim()) return showError("Image key is required.");
-        if ( !form.filterKey) return showError("Filter key is required for category banner.");
-        if (isGridType && form.desktopLayout.columns.length === 0) return showError("Desktop layout columns are required for grid banners.");
-        if (isGridType && form.mobileLayout.columns.length === 0) return showError("Mobile layout columns are required for grid banners.");
+        if (!form.bannerType) return setError("Choose A Banner Type.");
+        if (!form.imageKey.trim()) return setError("Enter The Image Key.");
+        if (!form.filterKey) return setError("Select A Filter Key.");
+        if (isGridType && form.desktopLayout.columns.length === 0) return setError("Enter The Desktop Columns For A Grid Banner.");
+        if (isGridType && form.mobileLayout.columns.length === 0) return setError("Enter The Mobile Columns For A Grid Banner.");
 
         const payload = {
             imageKey: form.imageKey.trim(),
             title: form.title.trim(),
             description: form.description.trim(),
-            filterKey:  form.filterKey,
+            filterKey: form.filterKey,
             gap: form.gap,
             mobileGap: form.mobileGap,
             centered: form.centered,
@@ -338,393 +230,318 @@ const AddBannerSetting = () => {
             desktopLayout: isGridType ? form.desktopLayout : INITIAL_FORM.desktopLayout,
             mobileLayout: isGridType ? form.mobileLayout : INITIAL_FORM.mobileLayout,
         };
-        console.log(payload,'payloadforsetting');
-        // return;
 
-        const mutation = mode === "edit" ? updateMutation : createMutation;
-        const mutationPayload = mode === "edit" && initialData
-            ? { id: initialData.id, formData: payload }
-            : payload;
+        const mutation = isEdit ? updateMutation : createMutation;
+        const mutationPayload = isEdit && initialData ? { id: initialData.id, formData: payload } : payload;
 
         mutation.mutate(mutationPayload, {
             onSuccess: () => {
-                setSnackbar({
-                    open: true,
-                    message: mode === "edit" ? "Banner updated successfully." : "Banner created successfully.",
-                    type: "success",
-                    title: "Success",
-                });
-                if (mode === "add") resetForm();
+                setSuccess(isEdit ? "Banner Setting Updated." : "Banner Setting Created.");
+                if (!isEdit) resetForm();
                 setTimeout(() => navigate(-1), 900);
             },
-            onError: (err) => {
-                showError(err?.message || "Failed to save banner setting.");
-            },
+            onError: (err) => setError(err?.response?.data?.message || err?.message || "Could Not Save The Banner Setting."),
         });
     };
 
-    const tabs = [
-        { id: "type", label: "Type", icon: LayoutTemplate, disabled: false },
-        { id: "general", label: "General", icon: Settings2, disabled: !canUseDetailTabs },
-        { id: "layout", label: "Layout", icon: Grid3X3, disabled: !canUseDetailTabs },
-        { id: "carousel", label: "Carousel", icon: Images, disabled: !isCarouselType },
-    ];
+    const selectedType = BANNER_TYPES.find((t) => t.id === form.bannerType);
 
     return (
-        <div className="mx-auto mt-4 max-w-5xl px-3">
-            <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-                    <div className="flex items-center justify-between bg-[var(--primary-color)] px-4 py-3">
-                        <div>
-                            <h2 className="text-sm font-semibold text-white">
-                                {mode === "edit" ? "Edit Banner Setting" : "Add Banner Setting"}
-                            </h2>
-                            <p className="mt-0.5 text-[11px] text-white/75">
-                                Choose the banner type first, then configure only the settings it needs.
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => navigate(-1)}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-white/35 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
-                        >
-                            <ArrowLeft size={14} />
-                            Back
-                        </button>
-                    </div>
-
-                    <div className="border-b border-gray-100 bg-gray-50 px-3 py-2">
-                        <div className="flex flex-wrap gap-2">
-                            {tabs.map((tab) => {
-                                const Icon = tab.icon;
-                                const isActive = activeTab === tab.id;
-                                return (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        disabled={tab.disabled}
-                                        onClick={() => setActiveTab(tab.id)}
-                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                                            isActive
-                                                ? "border-[var(--primary-color)] bg-white text-[var(--primary-color)] shadow-sm"
-                                                : "border-gray-200 bg-white text-gray-500 hover:text-gray-700"
-                                        } disabled:cursor-not-allowed disabled:opacity-40`}
-                                    >
-                                        <Icon size={14} />
-                                        {tab.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div>
-
-                {activeTab === "type" && (
-                    <Section icon={LayoutTemplate} title="Choose Banner Type">
-                        <div className="grid gap-3 md:grid-cols-4">
-                            {BANNER_TYPES.map((type) => {
-                                const Icon = type.icon;
-                                const selected = form.bannerType === type.id;
-                                return (
-                                    <button
-                                        key={type.id}
-                                        type="button"
-                                        onClick={() => handleTypeSelect(type.id)}
-                                        className={`min-h-32 rounded-xl border p-3 text-left transition ${
-                                            selected
-                                                ? "border-[var(--primary-color)] bg-[var(--active-bg)] shadow-sm"
-                                                : "border-gray-200 bg-white hover:border-[var(--primary-color)]/40 hover:bg-gray-50"
-                                        }`}
-                                    >
-                                        <div className="mb-3 flex items-center justify-between">
-                                            <span className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ${
-                                                selected ? "bg-[var(--primary-color)] text-white" : "bg-gray-100 text-gray-500"
-                                            }`}>
-                                                <Icon size={17} />
-                                            </span>
-                                            {selected && <Check size={16} className="text-[var(--primary-color)]" />}
-                                        </div>
-                                        <p className="text-sm font-semibold text-gray-700">{type.label}</p>
-                                        <p className="mt-1 text-[11px] leading-4 text-gray-400">{type.description}</p>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </Section>
+        <FormPage
+            title={isEdit ? "Edit Banner Setting" : "Add Banner Setting"}
+            subtitle="Choose The Banner Type First, Then Fill Only The Settings It Needs."
+            icon={LayoutTemplate}
+            badge={selectedType && <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-xs font-medium text-[var(--primary-color)]">{selectedType.label}</span>}
+            onBack={() => navigate(-1)}
+        >
+            <form onSubmit={handleSubmit} onKeyDown={enterNav} noValidate className="grid gap-[16px]">
+                {(error || success) && (
+                    <FormAlert type={error ? "error" : "success"} onClose={() => { setError(""); setSuccess(""); }}>
+                        {error || success}
+                    </FormAlert>
                 )}
 
-                {activeTab === "general" && canUseDetailTabs && (
-                    <Section icon={Settings2} title="General Settings">
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <FieldRow label="Image Key" required>
-                                <input
-                                    value={form.imageKey}
-                                    onChange={(e) => updateField("imageKey", e.target.value)}
-                                    placeholder="e.g. home-main-banner"
-                                    disabled={isSubmitting}
-                                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                />
-                            </FieldRow>
-
-                            <FieldRow label="Display Order" required>
-                                <input
-                                    type="number"
-                                    min="0"
-                                    value={form.displayOrder}
-                                    onChange={(e) => updateField("displayOrder", e.target.value)}
-                                    disabled={isSubmitting}
-                                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                />
-                            </FieldRow>
-
-                            <FieldRow label="Title" hint="Optional">
-                                <input
-                                    value={form.title}
-                                    onChange={(e) => updateField("title", e.target.value)}
-                                    placeholder="Optional banner title"
-                                    disabled={isSubmitting}
-                                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                />
-                            </FieldRow>
-
-                            <FieldRow label="Background">
-                                <div className="flex gap-2">
+                <FormSection icon={LayoutTemplate} title="Banner Type" subtitle="Use The Arrow Keys Or Click A Card. Enter Moves On.">
+                    <div role="radiogroup" aria-label="Banner Type" className="grid gap-[12px] sm:grid-cols-2 lg:grid-cols-4">
+                        {BANNER_TYPES.map((type, i) => {
+                            const Icon = type.icon;
+                            const selected = form.bannerType === type.id;
+                            const tabbable = hasType ? selected : i === 0;
+                            return (
+                                <label
+                                    key={type.id}
+                                    className={cn(
+                                        "relative m-0 flex cursor-pointer flex-col gap-2 rounded-xl border border-solid p-[12px] transition",
+                                        "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--focus-ring)]",
+                                        selected
+                                            ? "border-[var(--primary-color)] bg-[var(--primary-soft)]"
+                                            : "border-border bg-surface hover:bg-surface-muted",
+                                        isSubmitting && "pointer-events-none opacity-60"
+                                    )}
+                                >
                                     <input
-                                        type="color"
-                                        value={form.backgroundColor}
-                                        onChange={(e) => updateField("backgroundColor", e.target.value)}
+                                        type="radio"
+                                        name="bannerType"
+                                        value={type.id}
+                                        checked={selected}
+                                        tabIndex={tabbable ? 0 : -1}
+                                        autoFocus={!isEdit && i === 0}
                                         disabled={isSubmitting}
-                                        className="h-9 w-12 rounded-lg border border-gray-200 bg-white p-1"
+                                        onChange={() => handleTypeSelect(type.id)}
+                                        onKeyDown={(e) => {
+                                            // Enter picks the focused card (if none is picked yet) and moves on.
+                                            if (e.key === "Enter" && !selected) handleTypeSelect(type.id);
+                                        }}
+                                        className="sr-only"
                                     />
-                                    <input
-                                        value={form.backgroundColor}
-                                        onChange={(e) => updateField("backgroundColor", e.target.value)}
-                                        disabled={isSubmitting}
-                                        className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-xs font-mono text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                    />
-                                </div>
-                            </FieldRow>
+                                    <span className="flex items-center justify-between">
+                                        <span
+                                            className={cn(
+                                                "inline-flex h-9 w-9 items-center justify-center rounded-lg",
+                                                selected ? "bg-[var(--primary-color)] text-white" : "bg-surface-muted text-secondaryText"
+                                            )}
+                                        >
+                                            <Icon className="h-[18px] w-[18px]" />
+                                        </span>
+                                        {selected && <Check className="h-4 w-4 text-[var(--primary-color)]" />}
+                                    </span>
+                                    <span className="text-sm font-semibold text-primaryText">{type.label}</span>
+                                    <span className="text-xs text-mutedText">{type.description}</span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                </FormSection>
 
-                            <div className="md:col-span-2">
-                                <FieldRow label="Description" hint="Optional">
-                                    <textarea
-                                        value={form.description}
-                                        onChange={(e) => updateField("description", e.target.value)}
-                                        placeholder="Optional banner description"
-                                        rows={3}
-                                        disabled={isSubmitting}
-                                        className="w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                    />
-                                </FieldRow>
-                            </div>
-
-                         
-                                <div className="md:col-span-2">
-                                    <FieldRow label="Filter Key" required>
-                                        <ComboBox
-                                            options={filterOptions}
-                                            value={selectedFilterOption}
-                                            onChange={(option) => updateField("filterKey", option?.value || "")}
-                                            placeholder="Select filter key"
+                {hasType && (
+                    <>
+                        <div className="grid items-start gap-[16px] lg:grid-cols-2">
+                            <FormSection icon={Settings2} title="General" subtitle="Where The Banner Section Shows And What It Says.">
+                                <div className="grid gap-[12px] sm:grid-cols-2">
+                                    <FormField label="Image Key" htmlFor="bs-key" required hint="The Key The Banner Images Are Saved Under.">
+                                        <TextInput
+                                            id="bs-key"
+                                            icon={KeyRound}
+                                            autoFocus={isEdit}
+                                            value={form.imageKey}
+                                            onChange={(e) => updateField("imageKey", e.target.value)}
+                                            placeholder="E.g. home-main-banner"
                                             disabled={isSubmitting}
                                         />
-                                    </FieldRow>
+                                    </FormField>
+                                    <FormField label="Display Order" htmlFor="bs-order" required>
+                                        <TextInput
+                                            id="bs-order"
+                                            icon={ArrowUpDown}
+                                            type="number"
+                                            min={0}
+                                            value={form.displayOrder}
+                                            onChange={(e) => updateField("displayOrder", e.target.value)}
+                                            disabled={isSubmitting}
+                                        />
+                                    </FormField>
                                 </div>
-                           
-                        </div>
 
-                        <div className="mt-4 grid gap-3 md:grid-cols-4">
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.isVisible} onChange={(val) => updateField("isVisible", val)} label="Visible" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.gap} onChange={(val) => updateField("gap", val)} label="Gap" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.centered} onChange={(val) => updateField("centered", val)} label="Centered" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.full} onChange={(val) => updateField("full", val)} label="Full Width" />
-                            </div>
-                        </div>
-                    </Section>
-                )}
-
-                {activeTab === "layout" && canUseDetailTabs && (
-                    <Section icon={Grid3X3} title={isGridType ? "Grid Layout" : "Display Layout"}>
-                        {isGridType ? (
-                            <div className="grid gap-4 md:grid-cols-2">
-                                <FieldRow label="Desktop Columns" required hint="Comma separated, for example: 2,1,1">
-                                    <input
-                                        value={desktopColumnsText}
-                                        onChange={(e) => handleColumnsTextChange("desktop", e.target.value)}
-                                        placeholder="2,1,1"
+                                <FormField label="Filter Key" htmlFor="bs-filter" required>
+                                    <SearchSelect
+                                        id="bs-filter"
+                                        options={filterOptions}
+                                        value={form.filterKey ? String(form.filterKey) : ""}
+                                        onChange={(v, opt) => updateField("filterKey", opt ? opt.id : "")}
+                                        placeholder="Search Filter Keys"
+                                        emptyText="No Filter Keys Found"
+                                        loading={filtersLoading}
                                         disabled={isSubmitting}
-                                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
+                                        icon={Filter}
                                     />
-                                </FieldRow>
+                                </FormField>
 
-                                <FieldRow label="Mobile Columns" required hint="Comma separated, for example: 1,1">
-                                    <input
-                                        value={mobileColumnsText}
-                                        onChange={(e) => handleColumnsTextChange("mobile", e.target.value)}
-                                        placeholder="1,1"
+                                <FormField label="Title" htmlFor="bs-title" hint="Optional.">
+                                    <TextInput
+                                        id="bs-title"
+                                        icon={Type}
+                                        value={form.title}
+                                        onChange={(e) => updateField("title", e.target.value)}
+                                        placeholder="E.g. New Arrivals"
                                         disabled={isSubmitting}
-                                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
                                     />
-                                </FieldRow>
+                                </FormField>
 
-                                <FieldRow label="Desktop Ratio">
-                                    <input
-                                        value={form.defaultRatio}
-                                        onChange={(e) => updateField("defaultRatio", e.target.value)}
-                                        placeholder="16/9"
+                                <FormField label="Description" htmlFor="bs-desc" hint="Optional. Ctrl+Enter Moves On.">
+                                    <TextArea
+                                        id="bs-desc"
+                                        value={form.description}
+                                        onChange={(e) => updateField("description", e.target.value)}
+                                        placeholder="A Short Line Shown With The Banner"
+                                        rows={3}
                                         disabled={isSubmitting}
-                                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
+                                        className="resize-none"
                                     />
-                                </FieldRow>
+                                </FormField>
 
-                                <FieldRow label="Mobile Ratio">
-                                    <input
-                                        value={form.mobileRatio}
-                                        onChange={(e) => updateField("mobileRatio", e.target.value)}
-                                        placeholder="4/3"
-                                        disabled={isSubmitting}
-                                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                    />
-                                </FieldRow>
-                            </div>
-                        ) : (
-                            <div className="space-y-4">
-                                <div className="grid gap-4 md:grid-cols-2">
-                                    <FieldRow label="Desktop Ratio">
+                                <FormField label="Background Colour" htmlFor="bs-bg" error={form.backgroundColor && !HEX.test(form.backgroundColor) ? "Use A Colour Like #FFFFFF." : undefined}>
+                                    <div className="flex gap-2">
                                         <input
+                                            type="color"
+                                            aria-label="Pick Background Colour"
+                                            tabIndex={-1}
+                                            value={HEX.test(form.backgroundColor) ? form.backgroundColor : "#ffffff"}
+                                            onChange={(e) => updateField("backgroundColor", e.target.value)}
+                                            disabled={isSubmitting}
+                                            className="h-9 w-12 shrink-0 cursor-pointer rounded-lg border border-solid border-border bg-surface p-1"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <TextInput
+                                                id="bs-bg"
+                                                icon={Palette}
+                                                value={form.backgroundColor}
+                                                onChange={(e) => updateField("backgroundColor", e.target.value)}
+                                                placeholder="#ffffff"
+                                                disabled={isSubmitting}
+                                                invalid={!!form.backgroundColor && !HEX.test(form.backgroundColor)}
+                                                className="font-mono"
+                                            />
+                                        </div>
+                                    </div>
+                                </FormField>
+                            </FormSection>
+
+                            <FormSection
+                                icon={isGridType ? Grid3X3 : Proportions}
+                                title={isGridType ? "Grid Layout" : "Display Layout"}
+                                subtitle={isGridType ? "How Many Banners Sit In Each Row." : "Image Shape And How Many Show At Once."}
+                            >
+                                {isGridType && (
+                                    <div className="grid gap-[12px] sm:grid-cols-2">
+                                        <FormField label="Desktop Columns" htmlFor="bs-dcols" required hint="Per Row, Comma Separated. E.g. 2,1,1">
+                                            <TextInput
+                                                id="bs-dcols"
+                                                icon={Columns3}
+                                                value={desktopColumnsText}
+                                                onChange={(e) => handleColumnsTextChange("desktop", e.target.value)}
+                                                placeholder="2,1,1"
+                                                disabled={isSubmitting}
+                                            />
+                                        </FormField>
+                                        <FormField label="Mobile Columns" htmlFor="bs-mcols" required hint="E.g. 1,1">
+                                            <TextInput
+                                                id="bs-mcols"
+                                                icon={Columns3}
+                                                value={mobileColumnsText}
+                                                onChange={(e) => handleColumnsTextChange("mobile", e.target.value)}
+                                                placeholder="1,1"
+                                                disabled={isSubmitting}
+                                            />
+                                        </FormField>
+                                    </div>
+                                )}
+
+                                <div className="grid gap-[12px] sm:grid-cols-2">
+                                    <FormField label="Desktop Ratio" htmlFor="bs-dratio" hint="Width / Height, E.g. 16/9">
+                                        <TextInput
+                                            id="bs-dratio"
+                                            icon={Monitor}
                                             value={form.defaultRatio}
                                             onChange={(e) => updateField("defaultRatio", e.target.value)}
                                             placeholder="16/9"
                                             disabled={isSubmitting}
-                                            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
                                         />
-                                    </FieldRow>
-
-                                    <FieldRow label="Mobile Ratio">
-                                        <input
+                                    </FormField>
+                                    <FormField label="Mobile Ratio" htmlFor="bs-mratio" hint="E.g. 4/3">
+                                        <TextInput
+                                            id="bs-mratio"
+                                            icon={Smartphone}
                                             value={form.mobileRatio}
                                             onChange={(e) => updateField("mobileRatio", e.target.value)}
                                             placeholder="4/3"
                                             disabled={isSubmitting}
-                                            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
                                         />
-                                    </FieldRow>
+                                    </FormField>
                                 </div>
 
                                 {usesVisibleItems && (
-                                    <div className="space-y-3">
-                                        <div className="flex items-center gap-2 text-xs font-semibold text-gray-600">
-                                            <Eye size={14} />
-                                            Visible Items Per Device
-                                        </div>
-                                        <div className="grid gap-3 md:grid-cols-3">
-                                            <DeviceCountInput
-                                                icon={Monitor}
-                                                label="Desktop"
-                                                value={form.visibleCount.desktop}
-                                                onChange={(value) => handleVisibleCountChange("desktop", value)}
-                                                disabled={isSubmitting}
-                                            />
-                                            <DeviceCountInput
-                                                icon={Tablet}
-                                                label="Tablet"
-                                                value={form.visibleCount.tablet}
-                                                onChange={(value) => handleVisibleCountChange("tablet", value)}
-                                                disabled={isSubmitting}
-                                            />
-                                            <DeviceCountInput
-                                                icon={Smartphone}
-                                                label="Mobile"
-                                                value={form.visibleCount.mobile}
-                                                onChange={(value) => handleVisibleCountChange("mobile", value)}
-                                                disabled={isSubmitting}
-                                            />
+                                    <div className="grid gap-[12px]">
+                                        <p className="m-0 flex items-center gap-1.5 text-xs font-medium text-secondaryText">
+                                            <Eye className="h-3.5 w-3.5" /> Banners Visible At Once
+                                        </p>
+                                        <div className="grid gap-[12px] sm:grid-cols-3">
+                                            {[
+                                                ["desktop", "Desktop", Monitor],
+                                                ["tablet", "Tablet", Tablet],
+                                                ["mobile", "Mobile", Smartphone],
+                                            ].map(([key, label, Icon]) => (
+                                                <FormField key={key} label={<span className="inline-flex items-center gap-1"><Icon className="h-3.5 w-3.5" /> {label}</span>} htmlFor={`bs-vc-${key}`}>
+                                                    <SelectInput
+                                                        id={`bs-vc-${key}`}
+                                                        options={COUNT_OPTIONS}
+                                                        value={form.visibleCount[key]}
+                                                        onChange={(v) => handleVisibleCountChange(key, v)}
+                                                        disabled={isSubmitting}
+                                                    />
+                                                </FormField>
+                                            ))}
                                         </div>
                                     </div>
                                 )}
-                            </div>
-                        )}
-                    </Section>
-                )}
-
-                {activeTab === "carousel" && isCarouselType && (
-                    <Section icon={Images} title="Carousel Settings">
-                        <div className="grid gap-3 md:grid-cols-4">
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.scrollable} onChange={(val) => updateField("scrollable", val)} label="Scrollable" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.autoscroll} onChange={(val) => updateField("autoscroll", val)} label="Auto Scroll" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.infinite} onChange={(val) => updateField("infinite", val)} label="Infinite" />
-                            </div>
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-2">
-                                <Switch checked={form.dots} onChange={(val) => updateField("dots", val)} label="Dots" />
-                            </div>
+                            </FormSection>
                         </div>
 
-                        {form.autoscroll && (
-                            <div className="mt-4">
-                                <FieldRow label="Auto Scroll Interval">
-                                    <select
-                                        value={form.scrollInterval}
-                                        onChange={(e) => updateField("scrollInterval", Number(e.target.value))}
-                                        disabled={isSubmitting}
-                                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-color)]/15"
-                                    >
-                                        {[1000, 2000, 3000, 4000, 5000].map((ms) => (
-                                            <option key={ms} value={ms}>{ms / 1000}s</option>
-                                        ))}
-                                    </select>
-                                </FieldRow>
-                            </div>
-                        )}
-                    </Section>
+                        <div className={cn("grid items-start gap-[16px]", isCarouselType && "lg:grid-cols-2")}>
+                            <FormSection icon={SlidersHorizontal} title="Display Options" subtitle="Space Toggles A Switch, Enter Moves On.">
+                                <div className={cn("grid gap-[12px] sm:grid-cols-2", !isCarouselType && "lg:grid-cols-4")}>
+                                    <ToggleField label="Visible" description="Show This Section On The Website." checked={form.isVisible} onChange={(v) => updateField("isVisible", v)} disabled={isSubmitting} />
+                                    <ToggleField label="Gap" description="Space Between Banners." checked={form.gap} onChange={(v) => updateField("gap", v)} disabled={isSubmitting} />
+                                    <ToggleField label="Centered" description="Keep Banners In The Middle." checked={form.centered} onChange={(v) => updateField("centered", v)} disabled={isSubmitting} />
+                                    <ToggleField label="Full Width" description="Run Edge To Edge." checked={form.full} onChange={(v) => updateField("full", v)} disabled={isSubmitting} />
+                                </div>
+                            </FormSection>
+
+                            {isCarouselType && (
+                                <FormSection icon={Images} title="Carousel" subtitle="How The Banners Slide.">
+                                    <div className="grid gap-[12px] sm:grid-cols-2">
+                                        <ToggleField label="Scrollable" description="Customers Can Swipe." checked={form.scrollable} onChange={(v) => updateField("scrollable", v)} disabled={isSubmitting} />
+                                        <ToggleField label="Auto Scroll" description="Slides On Its Own." checked={form.autoscroll} onChange={(v) => updateField("autoscroll", v)} disabled={isSubmitting} />
+                                        <ToggleField label="Infinite" description="Starts Again After The Last." checked={form.infinite} onChange={(v) => updateField("infinite", v)} disabled={isSubmitting} />
+                                        <ToggleField label="Dots" description="Show Dots Under The Slides." checked={form.dots} onChange={(v) => updateField("dots", v)} disabled={isSubmitting} />
+                                    </div>
+                                    {form.autoscroll && (
+                                        <FormField label="Auto Scroll Interval" htmlFor="bs-interval">
+                                            <SelectInput
+                                                id="bs-interval"
+                                                options={INTERVAL_OPTIONS}
+                                                value={form.scrollInterval}
+                                                onChange={(v) => updateField("scrollInterval", Number(v))}
+                                                disabled={isSubmitting}
+                                            />
+                                        </FormField>
+                                    )}
+                                </FormSection>
+                            )}
+                        </div>
+                    </>
                 )}
 
-                <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                    <div className="flex gap-3">
-                        <button
-                            type="button"
-                            onClick={mode === "edit" ? () => navigate(-1) : resetForm}
-                            disabled={isSubmitting}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-500 transition hover:bg-gray-50 disabled:opacity-50"
-                        >
-                            <RotateCcw size={14} />
-                            {mode === "edit" ? "Back" : "Clear"}
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={isSubmitting}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--primary-color)] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
-                        >
-                            <Save size={14} />
-                            {isSubmitting
-                                ? (mode === "edit" ? "Updating..." : "Creating...")
-                                : (mode === "edit" ? "Update Banner" : "Create Banner")}
-                        </button>
-                    </div>
-                </div>
+                <FormActions
+                    className="mt-0"
+                    left={
+                        <>
+                            {!isEdit && (
+                                <Button variant="outline" size="sm" onClick={resetForm} disabled={isSubmitting} icon={<RotateCcw className="h-3.5 w-3.5" />}>
+                                    Clear
+                                </Button>
+                            )}
+                            <Button variant="ghost" size="sm" onClick={() => navigate(-1)} disabled={isSubmitting} icon={<X className="h-3.5 w-3.5" />}>
+                                Cancel
+                            </Button>
+                        </>
+                    }
+                >
+                    <Button type="submit" loading={isSubmitting} icon={<Save className="h-4 w-4" />}>
+                        {isSubmitting ? (isEdit ? "Updating…" : "Saving…") : isEdit ? "Update Banner Setting" : "Save Banner Setting"}
+                    </Button>
+                </FormActions>
             </form>
-
-            <Snackbar
-                open={snackbar.open}
-                message={snackbar.message}
-                type={snackbar.type}
-                title={snackbar.title}
-                duration={3000}
-                onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
-                persistent={false}
-            />
-        </div>
+        </FormPage>
     );
 };
 

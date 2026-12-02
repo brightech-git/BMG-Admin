@@ -1,159 +1,138 @@
-import React, { useState, useEffect, useContext, useMemo } from 'react';
+// Orders by date (opens on today), with every filter the backend's admin order search has.
+import { useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
 import { MyContext } from '../../../context/theme/themeContext';
-import { useOrdersByDateRange } from '../hooks/useAllOrder';
-import { useMediaQuery } from 'react-responsive';
-import { ORDER_COLUMNS, OrderActionButton, renderOrderCell } from '../components/OrderTableCells';
+import { ORDER_COLUMNS, getOrderMenuItems, renderOrderCell } from '../components/OrderTableCells';
+import { ActionMenu } from '../../../components/ui/ActionMenu';
+import { ReportExporter, ReportExportButtons } from '../../../components/report';
+import { ORDER_REPORT_COLUMNS, toOrderReportRows } from '../components/orderReport';
+import { EMPTY_ORDER_FILTERS, LegacySearchNote, OrderFilters, describeOrderFilters, toOrderSearchParams } from '../components/OrderFilters';
+import { searchAllOrders } from '../api/orderSearchService';
+import { useOrderSearch } from '../hooks/useOrderSearch';
+import { useOrderStatusDrawer } from '../hooks/useOrderStatusDrawer';
+import { normalizeOrder } from '../hooks/useOrderStatusFlow';
 import ResponsiveTable from '../../../components/ui/ResponsiveTable';
-
-import { ArrowRight, Truck } from 'lucide-react';
-import { formatAmount, formatCount, formatDate, formatTime, toApiDate } from '../../../utils/format';
-import { DateRangePicker, FilterBar, SearchInput } from '../../../components/form';
+import { useOrderLabel } from '../../printing';
+import { formatAmount, formatCount, formatDate, toApiDate } from '../../../utils/format';
+import { DateRangePicker } from '../../../components/form';
 
 const OrdersByRange = () => {
     const { themeMode } = useContext(MyContext);
+    const navigate = useNavigate();
     const [range, setRange] = useState(() => ({ from: toApiDate(new Date()), to: toApiDate(new Date()) }));
-    const [searchQuery, setSearchQuery] = useState('');
+    const [filters, setFilters] = useState(EMPTY_ORDER_FILTERS);
     const [page, setPage] = useState(0);
     const [pageSize, setPageSize] = useState(10);
+    const [reportOpen, setReportOpen] = useState(false);
 
+    const fromDate = range.from;
+    const toDate = range.to || range.from;
 
-    const navigate = useNavigate();
-    const isMobile = useMediaQuery({ query: '(max-width: 768px)' });
-    const isTablet = useMediaQuery({ query: '(max-width: 1024px)' });
+    const searchParams = useMemo(() => ({ ...toOrderSearchParams(filters), fromDate, toDate }), [filters, fromDate, toDate]);
+    const { data, isLoading, isFetching, isError, error, refetch } = useOrderSearch({ ...searchParams, page, size: pageSize }, { enabled: !!fromDate });
 
-    const formattedStartDate = range.from;
-    const formattedEndDate = range.to || range.from;
+    const statusDrawer = useOrderStatusDrawer({ onDone: () => refetch() });
+    const orderLabel = useOrderLabel();
+    const orders = data?.orders ?? [];
+    const totalOrders = data?.totalOrders ?? 0;
+    const totalValue = data?.totalAmount;
+    const filterText = describeOrderFilters(filters, { hideDates: true });
+    const rangeText = `${formatDate(fromDate)}${toDate !== fromDate ? ` To ${formatDate(toDate)}` : ''}`;
 
-    const { data: orders = [], isLoading, isError, refetch } = useOrdersByDateRange(
-        formattedStartDate,
-        formattedEndDate
-    );
-
-    useEffect(() => {
-        refetch();
-    }, [formattedStartDate, formattedEndDate, refetch]);
-
-   
-
-    const handleTrackOrder = (orderId) => {
-        navigate(`/admin/track/order/${orderId}`);
-    };
-
- 
-
-    // The API already filters by date; only the search box filters here.
-    const filteredOrders = useMemo(() => {
-        const list = Array.isArray(orders) ? orders : [];
-        const term = searchQuery.trim().toLowerCase();
-        if (!term) return list;
-        return list.filter((o) =>
-            String(o.orderId ?? '').toLowerCase().includes(term) ||
-            String(o.contact ?? '').toLowerCase().includes(term) ||
-            String(o.customerName ?? '').toLowerCase().includes(term)
-        );
-    }, [orders, searchQuery]);
-
-    useEffect(() => setPage(0), [searchQuery, formattedStartDate, formattedEndDate, pageSize]);
-    const pageRows = filteredOrders.slice(page * pageSize, (page + 1) * pageSize);
-    const totalValue = filteredOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
-
-    const handleNextAction = (row) => {
-        const path = `/admin/order/status/${row.status}`;
-        if (row.status) {
-            navigate(path, { state: { key: row.status} });
-        }
-    };
+    const handleTrackOrder = (orderId) => navigate(`/admin/track/order/${orderId}`);
 
     const renderCell = (key, row, _themeMode, _showNextArrow, index) =>
         renderOrderCell(key, row, {
             index,
             offset: page * pageSize,
             actions: (o) => (
-                <>
-                    <OrderActionButton icon={Truck} label="Track Order" onClick={() => handleTrackOrder(o.orderId)} />
-                    {o.status && <OrderActionButton icon={ArrowRight} label="Open Status List" tone="primary" onClick={() => handleNextAction(o)} />}
-                </>
+                <ActionMenu
+                    items={getOrderMenuItems(o, {
+                        onView: (x) => handleTrackOrder(x.orderId),
+                        onLabel: orderLabel.open,
+                        onUpdate: (x) => statusDrawer.open(x, 'update'),
+                        onCancel: (x) => statusDrawer.open(x, 'cancel'),
+                        onNotify: (x) => statusDrawer.sendNotification(normalizeOrder(x)),
+                    })}
+                />
             ),
         });
-
-    if (isError) {
-        return (
-            <div className="p-4 md:p-8" style={{ backgroundColor: 'var(--background-color)' }}>
-                <div className="p-6 rounded-[var(--border-radius-md)] shadow-professional"
-                    style={{ backgroundColor: 'var(--card-background-color)' }}>
-                    <div className="p-4 mb-4 rounded-[var(--border-radius-md)] text-white"
-                        style={{ backgroundColor: 'var(--error-color)' }}>
-                        <p className="text-responsive-sm">Failed to load orders. Please try again.</p>
-                    </div>
-                    <button
-                        onClick={refetch}
-                        className="px-4 py-2 text-responsive-sm font-medium text-white rounded-[var(--border-radius-sm)] transition-smooth"
-                        style={{ backgroundColor: 'var(--primary-color)' }}
-                    >
-                        Retry
-                    </button>
-                </div>
-            </div>
-        );
-    }
 
     return (
         <div className="mt-[20px] overflow-auto">
             <div className="mb-[16px] ml-2 rounded-xl border border-border bg-surface p-[12px] sm:ml-[16px] sm:p-[16px]">
-                <div>
-
-
-                    {/* Header */}
-                    <div className="mb-[16px] flex flex-wrap items-end justify-between gap-[12px]">
-                        <div>
-                            <h2 className="m-0 text-sm font-semibold text-primaryText">Orders By Date</h2>
-                            <p className="m-0 mt-0.5 text-xs text-mutedText">
-                                {formatCount(filteredOrders.length)} Orders · {formatAmount(totalValue)}
-                            </p>
-                        </div>
+                <div className="mb-[16px] flex flex-wrap items-end justify-between gap-[12px]">
+                    <div>
+                        <h2 className="m-0 text-sm font-semibold text-primaryText">Orders By Date</h2>
+                        <p className="m-0 mt-0.5 text-xs text-mutedText">
+                            {rangeText} · {formatCount(totalOrders)} {filterText ? 'Matching ' : ''}Orders
+                            {typeof totalValue === 'number' && ` · ${formatAmount(totalValue)}`}
+                        </p>
                     </div>
-
-                    <FilterBar
-                        className="mb-[12px]"
-                        chips={searchQuery ? [{ key: 'q', label: `Search: ${searchQuery}`, onRemove: () => setSearchQuery('') }] : []}
-                        onClear={() => setSearchQuery('')}
-                    >
-                        <DateRangePicker value={range} onChange={setRange} />
-                        <SearchInput
-                            className="sm:w-72"
-                            value={searchQuery}
-                            onChange={setSearchQuery}
-                            placeholder="Search Order ID, Name Or Mobile"
-                        />
-                    </FilterBar>
-
-                    <ResponsiveTable
-                        headers={ORDER_COLUMNS}
-                        data={pageRows}
-                        renderCell={renderCell}
-                        themeMode={themeMode}
-                        actionColumn="actions"
-                        isLoading={isLoading}
-                        isError={isError}
-                        onRetry={refetch}
-                        emptyMessage="No Orders In This Date Range"
-                        emptyDescription="Pick a wider range or clear the search."
-                        totals={{ amount: formatAmount(totalValue) }}
-                        totalsLabel={`Total (${formatCount(filteredOrders.length)} Orders)`}
-                        pagination={{
-                            page,
-                            pageSize,
-                            total: filteredOrders.length,
-                            onPageChange: setPage,
-                            onPageSizeChange: setPageSize,
-                            itemLabel: 'orders',
-                        }}
-                    />
+                    <ReportExportButtons onOpen={() => setReportOpen(true)} disabled={isLoading || !orders.length} />
                 </div>
+
+                <OrderFilters
+                    className="mb-[12px]"
+                    value={filters}
+                    hideDates
+                    onChange={(next) => {
+                        setFilters(next);
+                        setPage(0);
+                    }}
+                    leading={
+                        <DateRangePicker
+                            value={range}
+                            onChange={(r) => {
+                                setRange(r);
+                                setPage(0);
+                            }}
+                        />
+                    }
+                />
+                <LegacySearchNote show={data?.legacy && !!filterText} />
+
+                <ResponsiveTable
+                    headers={ORDER_COLUMNS}
+                    data={orders}
+                    renderCell={renderCell}
+                    onRowClick={(row) => handleTrackOrder(row.orderId ?? row.order_id)}
+                    themeMode={themeMode}
+                    actionColumn="actions"
+                    isLoading={isLoading || (isFetching && !orders.length)}
+                    isError={isError}
+                    error={error}
+                    onRetry={refetch}
+                    emptyMessage={filterText ? 'No Orders Match These Filters' : 'No Orders In This Date Range'}
+                    emptyDescription="Pick A Wider Range Or Clear The Filters."
+                    totals={typeof totalValue === 'number' ? { amount: formatAmount(totalValue) } : undefined}
+                    totalsLabel={`Total (${formatCount(totalOrders)} Orders)`}
+                    pagination={{
+                        page,
+                        pageSize,
+                        total: totalOrders,
+                        totalPages: data?.totalPages,
+                        onPageChange: setPage,
+                        onPageSizeChange: (n) => {
+                            setPageSize(n);
+                            setPage(0);
+                        },
+                        pageSizeOptions: [10, 25, 50, 100],
+                        itemLabel: 'orders',
+                    }}
+                />
             </div>
 
+            {statusDrawer.element}
+            {orderLabel.element}
+            <ReportExporter
+                open={reportOpen}
+                onClose={() => setReportOpen(false)}
+                label="Orders By Date"
+                subtitle={[rangeText, filterText].filter(Boolean).join(' · ')}
+                columns={ORDER_REPORT_COLUMNS}
+                loadRows={async () => toOrderReportRows(await searchAllOrders(searchParams))}
+            />
         </div>
     );
 };

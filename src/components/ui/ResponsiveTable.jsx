@@ -6,30 +6,6 @@ import { Pagination } from './Pagination';
 const ALIGN = { left: 'text-left', center: 'text-center', right: 'text-right' };
 const JUSTIFY = { left: 'justify-start', center: 'justify-center', right: 'justify-end' };
 
-/**
- * The shared data table. Every list screen uses it, so its look follows the theme.
- *
- * headers: [{ key, label, align?: 'left'|'center'|'right', width?, sortable?, className?, headerClassName? }]
- * data: rows; renderCell(key, row, themeMode, showNextArrow, index) returns what to show in a cell.
- *
- * Styling hooks
- *   className        outer card
- *   headerClassName  extra classes for the <thead> row
- *   bodyClassName    extra classes for the <tbody>
- *   rowClassName     string, or (row, index) => string (rowClass is the old name)
- *   cellClassName    extra classes for every <td>
- *   dense / striped  tighter rows / zebra rows
- *
- * Totals
- *   totals={{ amount: '₹1,20,000.00', qty: 12 }}  shows a footer row; totalsLabel (default 'Total')
- *   spans the columns before the first total.
- *
- * Pagination
- *   pagination={{ page, pageSize, total | totalPages | hasMore, onPageChange, onPageSizeChange, itemLabel }}
- *
- * Sorting (optional): sort={{ key, dir: 'asc'|'desc' }} onSortChange={(next) => …}
- * The older colour props (headerBg, headerText, rowBg, …) are ignored so every table matches the theme.
- */
 const AdvancedTable = ({
     headers = [],
     data = [],
@@ -81,7 +57,15 @@ const AdvancedTable = ({
     };
 
     const rowCls = rowClassName ?? rowClass;
-    const pad = dense ? 'px-[12px] py-2' : 'px-[16px] py-[12px]';
+    const pad = dense ? 'px-2 py-1.5' : 'px-2 py-2';
+    // Width rules: a column with `width` keeps it. Otherwise columns size to their content and share any spare
+    // width, so the table always fills the card (no empty space after the last column). If some columns are
+    // marked `grow`, only those take the spare width and the rest stay as narrow as their content.
+    const hasGrow = columns.some((h) => h.grow);
+    const colSpanAll = columns.length;
+    const sizeStyle = (h) => (h.width ? { width: h.width, minWidth: h.width } : hasGrow && !h.grow ? { width: '1%' } : undefined);
+    const colBorder = 'border-l border-border first:border-l-0';
+    const wrapCls = (h) => (h.wrap ? 'whitespace-normal' : 'whitespace-nowrap');
 
     const handleScroll = (e) => {
         if (!hasMore || isLoadingMore) return;
@@ -112,11 +96,12 @@ const AdvancedTable = ({
                                     <th
                                         key={h.key}
                                         scope="col"
-                                        style={h.width ? { width: h.width } : undefined}
+                                        style={sizeStyle(h)}
                                         aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                                         className={cn(
                                             pad,
                                             'whitespace-nowrap border-b border-border font-semibold text-secondaryText',
+                                            colBorder,
                                             ALIGN[a],
                                             h.headerClassName
                                         )}
@@ -144,8 +129,8 @@ const AdvancedTable = ({
                             Array.from({ length: skeletonRows }).map((_, i) => (
                                 <tr key={`sk-${i}`}>
                                     {columns.map((h) => (
-                                        <td key={h.key} className={cn(pad, 'border-b border-border')}>
-                                            <span className="block h-3.5 animate-pulse rounded bg-surface-muted" style={{ width: `${50 + ((i * 7 + h.key.length * 13) % 45)}%` }} />
+                                        <td key={h.key} style={sizeStyle(h)} className={cn(pad, 'border-b border-border', colBorder)}>
+                                            <span className="block h-3.5 min-w-[48px] animate-pulse rounded bg-surface-muted" style={{ width: `${50 + ((i * 7 + h.key.length * 13) % 45)}%` }} />
                                         </td>
                                     ))}
                                 </tr>
@@ -153,7 +138,7 @@ const AdvancedTable = ({
 
                         {!isLoading && isError && (
                             <tr>
-                                <td colSpan={columns.length} className="px-[16px] py-10">
+                                <td colSpan={colSpanAll} className="px-[16px] py-10">
                                     <div className="flex flex-col items-center gap-2 text-center">
                                         <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--error-color)_12%,transparent)] text-[var(--error-color)]">
                                             <TriangleAlert className="h-5 w-5" />
@@ -172,7 +157,7 @@ const AdvancedTable = ({
 
                         {!isLoading && !isError && data.length === 0 && (
                             <tr>
-                                <td colSpan={columns.length} className="px-[16px] py-12">
+                                <td colSpan={colSpanAll} className="px-[16px] py-12">
                                     <div className="flex flex-col items-center gap-2 text-center">
                                         <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surface-muted text-mutedText">
                                             <Inbox className="h-5 w-5" />
@@ -205,9 +190,12 @@ const AdvancedTable = ({
                                     {columns.map((h) => (
                                         <td
                                             key={h.key}
+                                            style={sizeStyle(h)}
                                             className={cn(
                                                 pad,
                                                 'border-b border-border align-middle text-primaryText',
+                                                colBorder,
+                                                wrapCls(h),
                                                 ALIGN[alignOf(h)],
                                                 h.className,
                                                 cellClassName
@@ -221,7 +209,7 @@ const AdvancedTable = ({
 
                         {isLoadingMore && (
                             <tr>
-                                <td colSpan={columns.length} className="px-[16px] py-[12px] text-center text-mutedText">
+                                <td colSpan={colSpanAll} className="px-[16px] py-[12px] text-center text-mutedText">
                                     <span className="inline-flex items-center gap-2">
                                         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--primary-color)] border-t-transparent" />
                                         Loading more…
@@ -249,7 +237,7 @@ const AdvancedTable = ({
                                     }
                                     columns.slice(span).forEach((h) => {
                                         cells.push(
-                                            <td key={h.key} className={cn(pad, 'whitespace-nowrap border-t border-border font-semibold text-primaryText', ALIGN[alignOf(h)])}>
+                                            <td key={h.key} className={cn(pad, 'whitespace-nowrap border-l border-t border-border font-semibold text-primaryText', ALIGN[alignOf(h)])}>
                                                 {has(h) ? totals[h.key] : null}
                                             </td>
                                         );

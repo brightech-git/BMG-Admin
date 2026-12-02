@@ -1,6 +1,3 @@
-// Number, money and weight formatting.
-// Amounts use 2 decimals and Indian digit grouping (1,23,456.00).
-// Weights use 3 decimals and the "g" unit (12.345 g).
 
 const LOCALE = 'en-IN';
 
@@ -12,7 +9,7 @@ export const toNumber = (val, fallback = 0) => {
 };
 
 /** 1234.5 -> "1,234.50" (decimals = 2 by default). */
-export const formatNumber = (val, decimals = 2) =>
+export const formatNumber = (val, decimals = 0) =>
     toNumber(val).toLocaleString(LOCALE, {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
@@ -23,10 +20,10 @@ export const formatCount = (val) =>
     Math.round(toNumber(val)).toLocaleString(LOCALE);
 
 /** 1234.5 -> "₹1,234.50". */
-export const formatAmount = (val, decimals = 2) => `₹${formatNumber(val, decimals)}`;
+export const formatAmount = (val, decimals = 0) => `₹${formatNumber(val, decimals)}`;
 
 /** 12.3456 -> "12.346 g". Pass unit = '' to get only the number. */
-export const formatWeight = (val, unit = 'g') => {
+export const formatWeight = (val, unit = 'gm') => {
     const txt = toNumber(val).toFixed(3);
     return unit ? `${txt} ${unit}` : txt;
 };
@@ -55,4 +52,4 @@ export const formatFileSize = (bytes) => {
 export const pad2 = (n) => String(n).padStart(2, '0');
 
 /** Old helper kept so existing screens keep working: fixed decimals, no grouping. */
-export const numberFormatting = (val, decimal = 2) => toNumber(val).toFixed(decimal);
+export const numberFormatting = (val, decimal = 0) => toNumber(val).toFixed(decimal);

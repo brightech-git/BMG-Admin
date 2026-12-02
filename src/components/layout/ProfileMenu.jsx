@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, LogOut } from 'lucide-react';
+import { ChevronDown, Keyboard, LogOut } from 'lucide-react';
 import { useAuth } from '../../context/auth/authContext';
 import useClickAway from '../../hooks/useClickAway';
 import { AppearanceControls } from '../../theme/ThemePicker';
@@ -60,11 +60,25 @@ export default function ProfileMenu() {
             <p className="as-pop-label">Appearance</p>
             <AppearanceControls compact />
           </div>
+          <button
+            type="button"
+            className="as-pop-row"
+            onClick={() => {
+              close();
+              window.dispatchEvent(new Event('admin:open-shortcuts'));
+            }}
+          >
+            <span className="as-pop-row-icon">
+              <Keyboard size={16} strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <span className="as-pop-row-text">Keyboard Shortcuts</span>
+            <kbd style={{ marginLeft: 'auto', fontSize: 11, padding: '1px 6px', borderRadius: 6, border: '1px solid var(--border-color)', color: 'var(--secondary-text-color)', background: 'var(--surface-muted)', fontFamily: 'inherit' }}>F1</kbd>
+          </button>
           <button type="button" className="as-pop-row as-pop-row-danger" onClick={signOut}>
             <span className="as-pop-row-icon">
               <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
             </span>
-            <span className="as-pop-row-text">Sign out</span>
+            <span className="as-pop-row-text">Sign Out</span>
           </button>
         </div>
       )}

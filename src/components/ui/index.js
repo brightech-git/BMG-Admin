@@ -5,6 +5,8 @@ export { Badge } from './Badge';
 export { IconTile } from './IconTile';
 export { StatCard } from './StatCard';
 export { Modal } from './Modal';
+export { Drawer } from './Drawer';
+export { ActionMenu } from './ActionMenu';
 export { EmptyState } from './EmptyState';
 export { Skeleton } from './Skeleton';
 export { Spinner } from './Spinner';

@@ -1,404 +1,275 @@
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+// Notification templates: list, send to all, and create / edit in a drawer.
+import { useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
+import { BellRing, Link2, Pencil, Plus, Send, Trash2, TriangleAlert } from "lucide-react";
 import AdvancedTable from "../../../components/ui/ResponsiveTable";
 import { useAllTemplates, useDeleteTemplate } from "../hooks/useNotificationTemplates";
 import { usePushNotification } from "../hooks/useNotificationQuery";
-import { Pencil, Trash2, Send, Plus, X, CheckCircle, AlertCircle } from "lucide-react";
 import TemplateFormModal from "../components/TemplateFormModal";
-import { getProductImages, IMAGE_BASE_URL } from '../../../utils/media';
-import {Toast} from '../../../components/ui/Toast';
+import { IMAGE_BASE_URL } from "../../../utils/media";
+import { Toast } from "../../../components/ui/Toast";
+import { Button } from "../../../components/ui/Button";
+import { Badge } from "../../../components/ui/Badge";
+import { Modal } from "../../../components/ui/Modal";
+import { ProductImage } from "../../../components/ui/ProductImage";
+import { FormPage, SearchInput } from "../../../components/form";
 
-
-// Loading overlay component
-const LoadingOverlay = ({ isVisible, message }) => {
-    if (!isVisible) return null;
-
-    return (
-        <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-white bg-opacity-10 backdrop-blur-sm z-50 flex items-center justify-center"
-        >
-            <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white rounded-lg p-6 shadow-xl flex flex-col items-center gap-3"
-            >
-                <div className="relative">
-                    <div className="w-12 h-12 border-4 border-gray-200 border-t-[#cd865c] rounded-full animate-spin"></div>
-                </div>
-                <p className="text-sm text-gray-600 font-medium">{message || "Processing..."}</p>
-            </motion.div>
-        </motion.div>
-    );
-};
-
-// Delete confirmation modal
-const DeleteConfirmationModal = ({ isOpen, onClose, onConfirm, isDeleting }) => {
-    if (!isOpen) return null;
-
-    return (
-        <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
-            onClick={onClose}
-        >
-            <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white rounded-lg max-w-md w-full shadow-xl"
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div className="p-6">
-                    <div className="flex items-center justify-center w-12 h-12 mx-auto bg-red-100 rounded-full mb-4">
-                        <AlertCircle size={24} className="text-red-600" />
-                    </div>
-                    <h3 className="text-lg font-semibold text-center mb-2">Confirm Deletion</h3>
-                    <p className="text-sm text-gray-600 text-center mb-6">
-                        Are you sure you want to delete this notification template? This action cannot be undone.
-                    </p>
-                    <div className="flex gap-3">
-                        <button
-                            onClick={onClose}
-                            disabled={isDeleting}
-                            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={onConfirm}
-                            disabled={isDeleting}
-                            className="flex-1 px-4 py-2 bg-red-600 rounded-lg text-sm font-medium text-white hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                        >
-                            {isDeleting ? (
-                                <>
-                                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                    Deleting...
-                                </>
-                            ) : (
-                                'Delete'
-                            )}
-                        </button>
-                    </div>
-                </div>
-            </motion.div>
-        </motion.div>
-    );
-};
-
-// Send notification button with loading state
-const SendButton = ({ onClick, isLoading, disabled }) => {
-    return (
-        <motion.button
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={onClick}
-            disabled={disabled || isLoading}
-            className={`p-1.5 rounded-full transition-all relative ${isLoading
-                    ? 'bg-blue-100 text-blue-400 cursor-not-allowed'
-                    : 'text-blue-600 hover:bg-blue-50 hover:text-blue-700'
-                }`}
-            title="Send to All"
-        >
-            {isLoading ? (
-                <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin"></div>
-            ) : (
-                <Send size={16} />
-            )}
-        </motion.button>
-    );
-};
+const idOf = (row) => row?.Id ?? row?.id;
+const imageOf = (row) => (Array.isArray(row?.ImageUrl) ? row.ImageUrl[0] : row?.ImageUrl);
 
 const NotificationTemplatePage = () => {
     const { data: templates, isLoading, isError, error, refetch } = useAllTemplates();
     const deleteMutation = useDeleteTemplate();
     const pushMutation = usePushNotification();
-    const BASE_URL = IMAGE_BASE_URL;
 
-    const [showForm, setShowForm] = useState(false);
+    const [formOpen, setFormOpen] = useState(false);
     const [editTemplate, setEditTemplate] = useState(null);
-    const [sendingStates, setSendingStates] = useState({});
+    const [sendingId, setSendingId] = useState(null);
     const [toast, setToast] = useState(null);
-    const [deleteModal, setDeleteModal] = useState({ isOpen: false, template: null });
-    const [isDeleting, setIsDeleting] = useState(false);
+    const [confirm, setConfirm] = useState(null); // { type: 'delete' | 'send', row }
+    const [search, setSearch] = useState("");
 
-    const templateData =
-        templates?.map((t, i) => ({
-            sno: i + 1,
-            ...t,
-        })) ?? [];
+    // Newest first.
+    const allRows = useMemo(
+        () => (Array.isArray(templates) ? templates : []).map((t, i) => ({ sno: i + 1, ...t })).reverse(),
+        [templates]
+    );
+    const rows = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        const list = q
+            ? allRows.filter((r) => [r.Title, r.Message, r.Temp_Key, r.Url].some((v) => String(v || "").toLowerCase().includes(q)))
+            : allRows;
+        return list.map((r, i) => ({ ...r, rowNo: i + 1 }));
+    }, [allRows, search]);
+    const bulkCount = allRows.filter((t) => !t.singleUser).length;
 
-    const finalData = templateData?.reverse();
+    const showToast = (message, type = "success") => setToast({ message, type });
 
-    const showToast = (message, type = 'success') => {
-        setToast({ message, type });
+    const openForm = (row = null) => {
+        setEditTemplate(row);
+        setFormOpen(true);
     };
 
-    const handleDeleteNotification = (row) => {
-        setDeleteModal({ isOpen: true, template: row });
-    };
-
-    const confirmDelete = () => {
-
-        if (!deleteModal.template) return;
-      
-        console.log(deleteModal,'deleteModal')
-        setIsDeleting(true);
-        deleteMutation.mutate(deleteModal.template.Id, {
+    const doDelete = (row) => {
+        deleteMutation.mutate(idOf(row), {
             onSuccess: () => {
-                setIsDeleting(false);
-                setDeleteModal({ isOpen: false, template: null });
+                setConfirm(null);
                 refetch();
-                showToast("Notification template deleted successfully!", "success");
+                showToast("Template Deleted.", "success");
             },
-            onError: (error) => {
-                setIsDeleting(false);
-                setDeleteModal({ isOpen: false, template: null });
-                showToast(error?.message || "Failed to delete template", "error");
-            }
+            onError: (err) => {
+                setConfirm(null);
+                showToast(err?.message || "Could Not Delete The Template.", "error");
+            },
         });
     };
 
-    const handleSendNotification = (row) => {
-        const templateId = row.id || row.Id;
-
-        setSendingStates(prev => ({ ...prev, [templateId]: true }));
-
+    const doSend = (row) => {
+        const id = idOf(row);
+        setConfirm(null);
+        setSendingId(id);
         pushMutation.mutate(
-            {
-                title: row.Title,
-                message: row.Message,
-                imageUrl: `${BASE_URL}${row.ImageUrl}`,
-                url: row.Url,
-            },
+            { title: row.Title, message: row.Message, imageUrl: `${IMAGE_BASE_URL}${imageOf(row) || ""}`, url: row.Url },
             {
                 onSuccess: () => {
-                    setSendingStates(prev => ({ ...prev, [templateId]: false }));
-                    showToast("Notification sent successfully to all users!", "success");
+                    setSendingId(null);
+                    showToast("Notification Sent To All Customers.", "success");
                 },
-                onError: (error) => {
-                    setSendingStates(prev => ({ ...prev, [templateId]: false }));
-                    showToast(error?.message || "Failed to send notification", "error");
+                onError: (err) => {
+                    setSendingId(null);
+                    showToast(err?.message || "Could Not Send The Notification.", "error");
                 },
             }
         );
     };
 
     const headers = [
-        { key: "Id", label: "Temp Id", align: "center" },
+        { key: "rowNo", label: "S.No", align: "center" },
         { key: "Title", label: "Title" },
         { key: "Message", label: "Message" },
+        { key: "Temp_Key", label: "Key" },
         { key: "ImageUrl", label: "Image", align: "center" },
-        { key: "Url", label: "Redirect Url" },
+        { key: "Url", label: "Redirect URL" },
+        { key: "singleUser", label: "Audience", align: "center" },
         { key: "actions", label: "Actions", align: "center" },
     ];
 
     const renderCell = (key, row) => {
-        if (key === "sno") return row.sno;
-
-        if (key === "ImageUrl") {
-            return (
-                <motion.div
-                    whileHover={{ scale: 1.1 }}
-                    className="flex justify-center"
-                >
-                    <img
-                        src={getProductImages(row.ImageUrl)}
-                        alt={row.Title || "template"}
-                        className="w-10 h-10 rounded object-cover border border-gray-200 shadow-sm"
-                        onError={(e) => {
-                            e.target.src = "https://via.placeholder.com/40?text=No+Image";
-                        }}
-                    />
-                </motion.div>
-            );
-        }
-
-        if (key === "actions") {
-            const templateId = row.id || row.Id;
-            const isSending = sendingStates[templateId];
-
-            return (
-                <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="flex items-center justify-center gap-2"
-                >
-                    {!row.singleUser && (
-                        <SendButton
-                            onClick={() => handleSendNotification(row)}
-                            isLoading={isSending}
-                            disabled={isSending}
-                        />
-                    )}
-
-                    <motion.button
-                        whileHover={{ scale: 1.1 }}
-                        whileTap={{ scale: 0.9 }}
-                        className="p-1.5 text-green-600 hover:bg-green-50 rounded-full transition-all"
-                        title="Edit"
-                        onClick={() => {
-                            setEditTemplate(row);
-                            setShowForm(true);
-                        }}
+        switch (key) {
+            case "rowNo":
+                return <span className="text-mutedText">{row.rowNo}</span>;
+            case "Title":
+                return (
+                    <span className="block max-w-[200px] truncate font-medium" title={row.Title}>
+                        {row.Title || "—"}
+                    </span>
+                );
+            case "Message":
+                // One line only; the full message shows on hover.
+                return (
+                    <span className="block max-w-[320px] truncate text-secondaryText" title={row.Message}>
+                        {row.Message || "—"}
+                    </span>
+                );
+            case "Temp_Key":
+                return <span className="font-mono text-secondaryText">{row.Temp_Key || "—"}</span>;
+            case "ImageUrl":
+                return (
+                    <span className="inline-flex justify-center">
+                        <ProductImage src={imageOf(row)} alt={row.Title || "Template"} size="sm" />
+                    </span>
+                );
+            case "Url":
+                return row.Url ? (
+                    <a
+                        href={row.Url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={row.Url}
+                        className="inline-flex max-w-[220px] items-center gap-1 text-[var(--primary-color)] hover:underline"
                     >
-                        <Pencil size={16} />
-                    </motion.button>
-
-                    {!row.singleUser && (
-                        <motion.button
-                            whileHover={{ scale: 1.1 }}
-                            whileTap={{ scale: 0.9 }}
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-full transition-all"
-                            title="Delete"
-                            onClick={() => handleDeleteNotification(row)}
-                        >
-                            <Trash2 size={16} />
-                        </motion.button>
-                    )}
-                </motion.div>
-            );
+                        <Link2 className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{row.Url}</span>
+                    </a>
+                ) : (
+                    <span className="text-mutedText">—</span>
+                );
+            case "singleUser":
+                return row.singleUser ? <Badge tone="neutral">Single User</Badge> : <Badge tone="primary">All Customers</Badge>;
+            case "actions": {
+                const sending = sendingId === idOf(row);
+                return (
+                    <div className="flex items-center justify-center gap-1">
+                        {!row.singleUser && (
+                            <Button
+                                variant="soft"
+                                size="xs"
+                                loading={sending}
+                                disabled={!!sendingId}
+                                onClick={() => setConfirm({ type: "send", row })}
+                                icon={<Send className="h-3 w-3" />}
+                            >
+                                {sending ? "Sending…" : "Send"}
+                            </Button>
+                        )}
+                        <Button variant="ghost" size="icon" title="Edit" aria-label="Edit" onClick={() => openForm(row)} icon={<Pencil className="h-4 w-4" />} />
+                        {!row.singleUser && (
+                            <Button
+                                variant="danger-ghost"
+                                size="icon"
+                                title="Delete"
+                                aria-label="Delete"
+                                onClick={() => setConfirm({ type: "delete", row })}
+                                icon={<Trash2 className="h-4 w-4" />}
+                            />
+                        )}
+                    </div>
+                );
+            }
+            default:
+                return row[key];
         }
-
-        if (key === "Url" && row[key]) {
-            return (
-                <a
-                    href={row[key]}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 hover:text-blue-800 hover:underline text-xs truncate max-w-[200px] block"
-                    title={row[key]}
-                >
-                    {row[key].length > 30 ? `${row[key].substring(0, 30)}...` : row[key]}
-                </a>
-            );
-        }
-
-        return row[key];
     };
 
-    const anySending = Object.values(sendingStates).some(state => state);
+    const confirmRow = confirm?.row;
+    const isDeleteConfirm = confirm?.type === "delete";
 
     return (
-        <div className="p-2 sm:p-6 mt-4 bg-gray-50">
-            {/* Toast Notifications */}
-            <AnimatePresence>
-                {toast && (
-                    <Toast
-                        message={toast.message}
-                        type={toast.type}
-                        onClose={() => setToast(null)}
-                    />
-                )}
-            </AnimatePresence>
+        <FormPage
+            title="Notification Templates"
+            subtitle="Create Templates And Send Notifications To Customers."
+            icon={BellRing}
+            badge={
+                <>
+                    <Badge tone="primary">{allRows.length} Templates</Badge>
+                    <Badge tone="neutral">{bulkCount} Send To All</Badge>
+                </>
+            }
+            actions={
+                <Button size="sm" onClick={() => openForm(null)} icon={<Plus className="h-4 w-4" />}>
+                    Create Template
+                </Button>
+            }
+            className="!max-w-none"
+        >
+            <AnimatePresence>{toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}</AnimatePresence>
 
-            {/* Delete Confirmation Modal */}
-            <AnimatePresence>
-                {deleteModal.isOpen && (
-                    <DeleteConfirmationModal
-                        isOpen={deleteModal.isOpen}
-                        onClose={() => setDeleteModal({ isOpen: false, template: null })}
-                        onConfirm={confirmDelete}
-                        isDeleting={isDeleting}
-                    />
-                )}
-            </AnimatePresence>
+            <section className="rounded-2xl border border-border bg-surface p-[12px] shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-[16px]">
+                <div className="mb-[12px] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                        <h2 className="m-0 text-sm font-semibold text-primaryText">Saved Templates</h2>
+                        <p className="m-0 mt-0.5 text-xs text-mutedText">Hover A Message To Read All Of It.</p>
+                    </div>
+                    <SearchInput value={search} onChange={setSearch} placeholder="Search Title, Message Or Key" className="w-full sm:w-[280px]" />
+                </div>
+                <AdvancedTable
+                    headers={headers}
+                    data={rows}
+                    isLoading={isLoading}
+                    isError={isError}
+                    error={error}
+                    onRetry={refetch}
+                    renderCell={renderCell}
+                    actionColumn="actions"
+                    emptyMessage={search ? "No Templates Match Your Search." : "No Notification Templates Yet."}
+                />
+            </section>
 
-            {/* Loading Overlay for sending notifications */}
-            <AnimatePresence>
-                {anySending && (
-                    <LoadingOverlay
-                        isVisible={anySending}
-                        message="Sending notifications to all users..."
-                    />
-                )}
-            </AnimatePresence>
+            <TemplateFormModal
+                open={formOpen}
+                editData={editTemplate}
+                onClose={() => setFormOpen(false)}
+                onSuccess={() => {
+                    setFormOpen(false);
+                    refetch();
+                    showToast(editTemplate ? "Template Updated." : "Template Created.", "success");
+                }}
+                tempCollection={allRows}
+            />
 
-            {/* Main Content */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden"
+            <Modal
+                open={!!confirm}
+                onClose={() => !deleteMutation.isPending && setConfirm(null)}
+                dismissible={!deleteMutation.isPending}
+                size="sm"
+                title={isDeleteConfirm ? "Delete This Template?" : "Send To All Customers?"}
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setConfirm(null)} disabled={deleteMutation.isPending}>
+                            Cancel
+                        </Button>
+                        {isDeleteConfirm ? (
+                            <Button variant="danger" size="sm" autoFocus loading={deleteMutation.isPending} onClick={() => doDelete(confirmRow)} icon={<Trash2 className="h-3.5 w-3.5" />}>
+                                Delete
+                            </Button>
+                        ) : (
+                            <Button size="sm" autoFocus onClick={() => doSend(confirmRow)} icon={<Send className="h-3.5 w-3.5" />}>
+                                Send Now
+                            </Button>
+                        )}
+                    </div>
+                }
             >
-                {/* Header */}
-                <div className="p-3 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div>
-                        <h1 className="text-lg font-semibold">Notification Templates</h1>
-                        <p className="text-sm text-gray-500">
-                            Manage and send notifications to all users
+                <div className="flex items-start gap-[12px]">
+                    <span
+                        className={
+                            isDeleteConfirm
+                                ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--error-color)_12%,transparent)] text-[var(--error-color)]"
+                                : "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary-color)]"
+                        }
+                    >
+                        {isDeleteConfirm ? <TriangleAlert className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                    </span>
+                    <div className="min-w-0 text-sm">
+                        <p className="m-0 font-medium text-primaryText">{confirmRow?.Title}</p>
+                        <p className="m-0 mt-0.5 line-clamp-3 text-xs text-secondaryText">{confirmRow?.Message}</p>
+                        <p className="m-0 mt-2 text-xs text-mutedText">
+                            {isDeleteConfirm ? "This Cannot Be Undone." : "Every Customer With Notifications On Gets This Right Away."}
                         </p>
                     </div>
-
-                    <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        className="flex items-center gap-2 bg-[#cd865c] text-white px-2 py-1.5 rounded-lg hover:bg-[#b6744d] transition-colors shadow-sm"
-                        onClick={() => {
-                            setEditTemplate(null);
-                            setShowForm(true);
-                        }}
-                    >
-                        <Plus size={18} />
-                        <span className="text-xs font-medium">Create Template</span>
-                    </motion.button>
                 </div>
-
-                {/* Stats/Info Bar */}
-                <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 flex flex-wrap gap-4">
-                    <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-gray-500">Total Templates:</span>
-                        <span className="text-sm font-semibold text-gray-700">{finalData?.length || 0}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-gray-500">Bulk Templates:</span>
-                        <span className="text-sm font-semibold text-gray-700">
-                            {finalData?.filter(t => !t.singleUser)?.length || 0}
-                        </span>
-                    </div>
-                </div>
-
-                {/* Table */}
-                <div className="p-2">
-                    <AdvancedTable
-                        headers={headers}
-                        data={finalData}
-                        isLoading={isLoading}
-                        isError={isError}
-                        error={error}
-                        onRetry={refetch}
-                        renderCell={renderCell}
-                        fontSizeHeader="text-sm"
-                        fontSizeRow="text-xs"
-                        actionColumn="actions"
-                        emptyMessage="No notification templates found"
-                    />
-                </div>
-            </motion.div>
-
-            {/* Form Modal for Create/Edit */}
-            <AnimatePresence>
-                {showForm && (
-                    <TemplateFormModal
-                        editData={editTemplate}
-                        onClose={() => setShowForm(false)}
-                        onSuccess={() => {
-                            setShowForm(false);
-                            refetch();
-                            showToast(
-                                editTemplate ? "Template updated successfully!" : "Template created successfully!",
-                                "success"
-                            );
-                        }}
-                        tempCollection={templateData}
-                    />
-                )}
-            </AnimatePresence>
-        </div>
+            </Modal>
+        </FormPage>
     );
 };
 

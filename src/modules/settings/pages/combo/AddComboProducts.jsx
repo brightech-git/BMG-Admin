@@ -1,23 +1,20 @@
-
-import React, { useMemo, useState } from "react";
-import {
-    Check,
-    CircleAlert,
-    PackagePlus,
-    Plus,
-    RotateCcw,
-    ScanLine,
-    Trash2,
-    X,
-} from "lucide-react";
-import { useLocation ,useNavigate } from "react-router-dom";
-import PageHeader from "../../../../components/ui/PageHeader"
-import { FieldRow } from "../../../../components/form/FieldRow";
+// Add / edit a combo (two or more tagged products sold together): /admin/combo/add.
+// Edit mode: location.state is the combo row from Manage Combo Products ({ comboId, comboName, active, items }).
+import { useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Check, PackagePlus, Plus, RotateCcw, Save, ScanLine, Tag, Trash2, X } from "lucide-react";
 import { useProductContext } from "../../../products/context/productContext";
-import { getImage } from "../../../../utils/media";
-import {useCombo, useUpdateCombo} from "../../hooks/useCombo";
-import { Switch } from "../../../../components/ui/Switch";
-import { formatAmount } from '../../../../utils/format';
+import { useCombo, useUpdateCombo } from "../../hooks/useCombo";
+import { formatAmount, formatWeight } from "../../../../utils/format";
+import { cn } from "../../../../utils/cn";
+import { Button } from "../../../../components/ui/Button";
+import { Badge } from "../../../../components/ui/Badge";
+import { ProductImage } from "../../../../components/ui/ProductImage";
+import {
+    FormActions, FormAlert, FormField, FormPage, FormSection, TextInput, ToggleField, useEnterToNext,
+} from "../../../../components/form";
+
+const MIN_ITEMS = 2;
 
 const mapComboItemToProduct = (item) => ({
     ITEMID: item.itemId,
@@ -32,751 +29,306 @@ const mapComboItemToProduct = (item) => ({
     RATE: item.rate,
 });
 
+// The API stores active as "Y" / "N".
+const isActiveValue = (v) => v === true || v === "Y" || v === "y";
 
 function AddComboProducts() {
     const { getProductDetails } = useProductContext();
     const location = useLocation();
-    const navigate =useNavigate();
+    const navigate = useNavigate();
+    const enterNav = useEnterToNext();
+    const tagRef = useRef(null);
 
     const editItem = location.state;
-
-    console.log(editItem , "editItem")
-
     const isEditMode = Boolean(editItem?.comboId);
-    console.log(isEditMode , "isEditing")
 
-    const [form, setForm] = useState({
-        comboName: editItem?.comboName || "",
-        isActive : editItem?.active || "N",
-    });
-    console.log(form ,"AddCombo")
-
-    const [items, setItems] = useState(
-        editItem?.items?.map(mapComboItemToProduct) || []
-    );
-
-    const {mutate : createCombo} = useCombo();
-
-    const {
-        mutate: updateCombo,
-        isPending: isUpdating,
-    } = useUpdateCombo();
-
+    const [comboName, setComboName] = useState(editItem?.comboName || "");
+    const [active, setActive] = useState(isEditMode ? isActiveValue(editItem?.active) : true);
+    const [items, setItems] = useState(() => editItem?.items?.map(mapComboItemToProduct) || []);
     const [tagKey, setTagKey] = useState("");
-    const [itemDetails, setItemDetails] = useState(null);
+    const [lookingUp, setLookingUp] = useState(false);
+    const [tagError, setTagError] = useState("");
+    const [lastAdded, setLastAdded] = useState(null);
     const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
 
+    const { mutate: createCombo, isPending: isCreating } = useCombo();
+    const { mutate: updateCombo, isPending: isUpdating } = useUpdateCombo();
+    const isSaving = isCreating || isUpdating;
 
-  
+    const totalPrice = useMemo(() => items.reduce((total, item) => total + Number(item.FinalAmount || 0), 0), [items]);
+    const needed = Math.max(0, MIN_ITEMS - items.length);
 
-    const handleChange = (field, value) => {
-        setForm((prev) => ({
-            ...prev,
-            [field]: value,
-        }));
-    };
-
-    const handleTagChange = (value) => {
-        setTagKey(value);
-        setError("");
-    };
-
-    const handleOnEnter = async (
-        e
-    ) => {
-        if (e.key !== "Enter") return;
-
-        e.preventDefault();
-
-        const tag = tagKey?.trim();
-
-        if (!tag) {
-            setError("Please enter a Tag Key.");
-            return;
-        }
-
-        // Prevent duplicate items
-        const alreadyAdded = items.some(
-            (item) => item.TAGNO === tag
-        );
-
-        if (alreadyAdded) {
-            setError("This item has already been added.");
+    // Scan or type a tag, then Enter: the product is looked up and added to the list straight away.
+    const addByTag = async () => {
+        const tag = tagKey.trim();
+        if (!tag) return setTagError("Scan Or Type A Tag Number.");
+        if (items.some((item) => String(item.TAGNO) === tag)) {
+            setTagError(`Tag ${tag} Is Already In This Combo.`);
             setTagKey("");
             return;
         }
-
+        setLookingUp(true);
+        setTagError("");
         try {
-            const details = await getProductDetails(tag);
-
-            if (!details) {
-                setError("No product found for this Tag Key.");
+            const found = await getProductDetails(tag);
+            const details = found && typeof found === "object" ? { ...found, TAGNO: found.TAGNO ?? tag } : null;
+            if (!details || (!details.ITEMNAME && !details.ITEMID)) {
+                setTagError(`No Product Found For Tag ${tag}.`);
                 return;
             }
-
-            setItemDetails(details);
-            setError("");
-        } catch (error) {
-            console.error(error);
-            setError("Unable to fetch product details.");
+            if (items.some((item) => String(item.TAGNO) === String(details.TAGNO))) {
+                setTagError(`Tag ${details.TAGNO} Is Already In This Combo.`);
+            } else {
+                setItems((prev) => [...prev, details]);
+                setLastAdded(String(details.TAGNO));
+            }
+            setTagKey("");
+        } catch (err) {
+            setTagError(err?.response?.data?.error || err?.message || "Could Not Find That Product.");
+        } finally {
+            setLookingUp(false);
+            // Keep the cursor in the tag box; a wrong tag stays selected so the next scan replaces it.
+            setTimeout(() => {
+                tagRef.current?.focus();
+                tagRef.current?.select();
+            }, 0);
         }
     };
 
-    const addItemToCombo = () => {
-        if (!itemDetails) return;
-
-        const alreadyAdded = items.some(
-            (item) => item.TAGNO === itemDetails.TAGNO
-        );
-
-        if (alreadyAdded) {
-            setError("This item has already been added.");
-            return;
-        }
-
-        setItems((prev) => [...prev, itemDetails]);
-
-        setItemDetails(null);
-        setTagKey("");
-        setError("");
+    const handleTagKeyDown = (e) => {
+        if (e.key !== "Enter" || e.shiftKey) return;
+        // An empty tag box lets Enter move on to Save; otherwise Enter adds the product.
+        if (!tagKey.trim()) return;
+        e.preventDefault();
+        e.nativeEvent.enterHandled = true;
+        if (!lookingUp) addByTag();
     };
 
     const removeItem = (index) => {
         setItems((prev) => prev.filter((_, i) => i !== index));
+        setLastAdded(null);
     };
 
-    const totalPrice = useMemo(() => {
-        return items.reduce(
-            (total, item) =>
-                total + Number(item.FinalAmount || 0),
-            0
-        );
-    }, [items]);
+    const handleReset = () => {
+        setComboName(isEditMode ? editItem?.comboName || "" : "");
+        setActive(isEditMode ? isActiveValue(editItem?.active) : true);
+        setItems(isEditMode ? editItem?.items?.map(mapComboItemToProduct) || [] : []);
+        setTagKey("");
+        setTagError("");
+        setLastAdded(null);
+        setError("");
+        setSuccess("");
+    };
 
-    const canCreate = form.comboName?.trim() && items.length >= 2;
-
-    const handleSubmit = () => {
-        if (!form.comboName?.trim()) {
-            setError("Please enter a combo name.");
-            return;
-        }
-
-        if (items.length < 2) {
-            setError("A combo must contain at least 2 items.");
-            return;
-        }
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        setError("");
+        setSuccess("");
+        if (!comboName.trim()) return setError("Enter The Combo Name.");
+        if (items.length < MIN_ITEMS) return setError(`Add At Least ${MIN_ITEMS} Products To The Combo.`);
 
         const payload = {
-            comboName: form.comboName?.trim(),
-            active :form.isActive,
-            // comboPrice: totalPrice,
-            items: items.map((item) => ({
-                itemId: item.ITEMID,
-                tagNo: item.TAGNO,
-            })),
+            comboName: comboName.trim(),
+            active: active ? "Y" : "N",
+            items: items.map((item) => ({ itemId: item.ITEMID, tagNo: item.TAGNO })),
         };
+
         if (isEditMode) {
-
-            const updatePayload = {
-                comboId: editItem.comboId,
-                ...payload,
-            };
-
-            console.log("UPDATE PAYLOAD", updatePayload);
-
-            updateCombo(updatePayload, {
-                onSuccess: () => {
-                    navigate("/admin/combo/manage");
-                },
-                onError: (error) => {
-                    console.error(error);
-                    setError("Unable to update combo.");
-                },
-            });
-
+            updateCombo(
+                { comboId: editItem.comboId, ...payload },
+                {
+                    onSuccess: () => {
+                        setSuccess("Combo Updated.");
+                        setTimeout(() => navigate("/admin/combo/manage"), 700);
+                    },
+                    onError: (err) => setError(err?.response?.data?.message || err?.message || "Could Not Update The Combo."),
+                }
+            );
             return;
         }
-        console.log("create payload", payload)
 
-        createCombo(payload ,{
-            onSuccess : ()=>{
-                setTagKey("");
-                setItemDetails();
+        createCombo(payload, {
+            onSuccess: () => {
+                setSuccess(`Combo "${payload.comboName}" Created. You Can Add Another One.`);
+                setComboName("");
+                setActive(true);
                 setItems([]);
-                setError(null);
+                setTagKey("");
+                setLastAdded(null);
             },
-            onError: (error)=>{
-                console.error(error);
-                setError("Unable to create combo.");
-            }
-        })
-      
-
-        // API call here
+            onError: (err) => setError(err?.response?.data?.message || err?.message || "Could Not Create The Combo."),
+        });
     };
 
-    const handleReset = () =>{
-        console.log("triggers")
-        setError("");
-        setItems([]);
-        setItemDetails(null);
-        setTagKey("");
-        setForm({comboName :''});
-
-        return isEditMode ? navigate("/admin/combo/manage") : null;
-    }
-
     return (
-        <div className="min-h-screen bg-slate-50">
+        <FormPage
+            title={isEditMode ? "Edit Combo" : "Create Combo"}
+            subtitle="Group Two Or More Products Together As A Combo."
+            icon={PackagePlus}
+            badge={isEditMode ? <Badge tone="neutral">#{editItem.comboId}</Badge> : null}
+            onBack={() => navigate(-1)}
+        >
+            <form onSubmit={handleSubmit} onKeyDown={enterNav} noValidate className="grid gap-[16px]">
+                {(error || success) && (
+                    <FormAlert type={error ? "error" : "success"} onClose={() => { setError(""); setSuccess(""); }}>
+                        {error || success}
+                    </FormAlert>
+                )}
 
-            <PageHeader
-                title="Create Combo"
-                description="Group two or more products together as a combo"
-               
-            />
+                <div className="grid items-start gap-[16px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+                    <FormSection icon={PackagePlus} title="Combo Details" subtitle="Give The Combo A Name.">
+                        <FormField label="Combo Name" htmlFor="cb-name" required>
+                            <TextInput
+                                id="cb-name"
+                                icon={Tag}
+                                autoFocus
+                                value={comboName}
+                                onChange={(e) => setComboName(e.target.value)}
+                                placeholder="E.g. Bridal Set"
+                                disabled={isSaving}
+                            />
+                        </FormField>
+                        <ToggleField
+                            label="Active"
+                            description={active ? "Customers Can Buy This Combo." : "Hidden From Customers."}
+                            checked={active}
+                            onChange={setActive}
+                            disabled={isSaving}
+                        />
 
-            <div className="mx-auto max-w-6xl p-2 sm:p-4">
-
-                    {/* ---------------------------------
-                    BASIC DETAILS
-                ---------------------------------- */}
-                    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-
-                        <div className="border-b border-slate-200 px-3 py-2 ">
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-                                    <PackagePlus size={20} />
-                                </div>
-
-                                <div>
-                                    <h2 className="text-base m-0 font-semibold text-slate-800">
-                                        Combo Details
-                                    </h2>
-
-                                    <p className="text-sm m-0 text-slate-500">
-                                        Give your combo a name
-                                    </p>
-                                </div>
-                            </div>
+                        <div className="rounded-xl border border-solid border-border bg-surface-muted px-[12px] py-[12px]">
+                            <p className="m-0 text-xs text-mutedText">Combo Total</p>
+                            <p className="m-0 mt-0.5 text-sm font-semibold text-primaryText">{formatAmount(totalPrice)}</p>
+                            <p className="m-0 mt-0.5 text-xs text-mutedText">Sum Of The Selected Product Prices.</p>
                         </div>
+                    </FormSection>
 
-                        <div className="p-2">
-
-                            <FieldRow
-                                label="Combo Name"
-                                required
-                            >
-                                <input
-                                    type="text"
-                                    value={form.comboName}
-                                    placeholder="Enter Combo Name"
-                                    onChange={(e) =>
-                                        handleChange(
-                                            "comboName",
-                                            e.target.value
-                                        )
-                                    }
-                                    className="
-                                    sm:min-w-[300px]
-                                    rounded-lg
-                                    border border-slate-300
-                                    bg-white px-3 py-2.5
-                                    text-sm
-                                    outline-none
-                                    transition
-                                    focus:border-orange-500
-                                    focus:ring-2
-                                    focus:ring-orange-100
-                                   
-                                "
-                                />
-                            </FieldRow>
-                        <Switch label={"Active"} checked={form.isActive} onChange={(val) => handleChange("isActive" , val)}/>
-
-                        </div>
-                    </div>
-
-                    {/* ---------------------------------
-                    PICK ITEMS
-                ---------------------------------- */}
-                    <div className="mt-2 rounded-2xl border border-slate-200 bg-white shadow-sm">
-
-                        <div className="border-b border-slate-200 px-3 py-2">
-
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-
-                                <div className="flex items-center gap-2">
-
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                                        <ScanLine size={20} />
-                                    </div>
-
-                                    <div>
-                                        <h2 className="text-base m-0 font-semibold text-slate-800">
-                                            Pick Items
-                                        </h2>
-
-                                        <p className="text-sm m-0 text-slate-500">
-                                            Add at least 2 products to create a combo
-                                        </p>
-                                    </div>
-
+                    <FormSection
+                        icon={ScanLine}
+                        title="Pick Products"
+                        subtitle={`Scan Or Type A Tag Number And Press Enter. Add At Least ${MIN_ITEMS}.`}
+                        aside={
+                            <Badge tone={needed ? "warning" : "success"}>
+                                {!needed && <Check className="h-3 w-3" />}
+                                {items.length} / {MIN_ITEMS} Minimum
+                            </Badge>
+                        }
+                    >
+                        <FormField label="Tag Number" htmlFor="cb-tag" error={tagError || undefined} hint="Enter Adds The Product. With The Box Empty, Enter Moves To Save.">
+                            <div className="flex gap-2">
+                                <div className="min-w-0 flex-1">
+                                    <TextInput
+                                        id="cb-tag"
+                                        ref={tagRef}
+                                        icon={ScanLine}
+                                        value={tagKey}
+                                        onChange={(e) => {
+                                            setTagKey(e.target.value);
+                                            setTagError("");
+                                        }}
+                                        onKeyDown={handleTagKeyDown}
+                                        placeholder="Scan Or Type A Tag Number"
+                                        disabled={isSaving}
+                                        invalid={!!tagError}
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                    />
                                 </div>
-
-                                {/* ITEM COUNT */}
-                                <div
-                                    className={`
-inline - flex w - fit items - center gap - 2
-rounded - full px - 3 py - 1.5
-text - xs font - semibold
-                                    ${items.length >= 2
-                                            ? "bg-emerald-50 text-emerald-700"
-                                            : "bg-amber-50 text-amber-700"
-                                        }
-`}
+                                <Button
+                                    variant="soft"
+                                    onClick={addByTag}
+                                    loading={lookingUp}
+                                    disabled={isSaving || !tagKey.trim()}
+                                    icon={<Plus className="h-4 w-4" />}
+                                    tabIndex={-1}
                                 >
-                                    {items.length >= 2 && (
-                                        <Check size={14} />
-                                    )}
-
-                                    {items.length} / 2 minimum
-                                </div>
-
+                                    Add
+                                </Button>
                             </div>
-                        </div>
+                        </FormField>
 
-                        <div className="p-3">
-
-                            {/* SCANNER INPUT */}
-
-                            <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50/40 p-4">
-
-                                <label className="mb-2 block text-sm font-medium text-slate-700">
-                                    Scan / Enter Tag Key
-                                </label>
-
-                                <div className="flex flex-col gap-2 sm:flex-row">
-
-                                    <div className="relative flex-1">
-
-                                        <ScanLine
-                                            size={18}
-                                            className="
-                                            absolute
-                                            left-3
-                                            top-1/2
-                                            -translate-y-1/2
-                                            text-slate-400
-                                        "
-                                        />
-
-                                        <input
-                                            autoFocus
-                                            type="text"
-                                            value={tagKey}
-                                            placeholder="Scan tag or enter tag key..."
-                                            onChange={(e) =>
-                                                handleTagChange(
-                                                    e.target.value
-                                                )
-                                            }
-                                            onKeyDown={handleOnEnter}
-                                            className="
-                                            w-full
-                                            rounded-lg
-                                            border
-                                            border-slate-300
-                                            bg-white
-                                            py-2.5
-                                            pl-10
-                                            pr-3
-                                            text-sm
-                                            outline-none
-                                            focus:border-orange-500
-                                            focus:ring-2
-                                            focus:ring-orange-100
-                                        "
-                                        />
-
-                                    </div>
-
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            handleOnEnter({
-                                                key: "Enter",
-                                                preventDefault: () => { },
-                                            })
-                                        }
-                                        className="
-                                        inline-flex
-                                        items-center
-                                        justify-center
-                                        gap-2
-                                        rounded-full
-                                        bg-orange-600
-                                        px-3
-                                        py-2
-                                        text-sm
-                                        font-medium
-                                        text-white
-                                        transition
-                                        hover:bg-orange-700
-                                    "
-                                    >
-                                        <Plus size={17} />
-                                        Add Item
-                                    </button>
-
-                                </div>
-
-                                {error && (
-                                    <div className="mt-3 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-                                        <X size={16} />
-                                        {error}
-                                    </div>
-                                )}
-
+                        {items.length === 0 ? (
+                            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-[16px] py-10 text-center">
+                                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surface-muted text-mutedText">
+                                    <PackagePlus className="h-5 w-5" />
+                                </span>
+                                <p className="m-0 text-sm font-semibold text-primaryText">No Products Added Yet</p>
+                                <p className="m-0 text-xs text-mutedText">Scan Or Type A Tag Number Above To Add Products.</p>
                             </div>
-
-                            {/* ---------------------------------
-                            FOUND ITEM PREVIEW
-                        ---------------------------------- */}
-
-                            {itemDetails && (
-                                <div className="rounded-xl border border-orange-200 bg-orange-50/30 p-2">
-
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-
-                                        <img
-                                            src={getImage(
-                                                itemDetails.ImagePath
+                        ) : (
+                            <ul className="m-0 grid list-none gap-2 p-0">
+                                {items.map((item, index) => {
+                                    const fresh = lastAdded && String(item.TAGNO) === lastAdded;
+                                    return (
+                                        <li
+                                            key={`${item.TAGNO}-${index}`}
+                                            className={cn(
+                                                "flex items-center gap-[12px] rounded-xl border border-solid px-[12px] py-2 transition-colors",
+                                                fresh ? "border-[var(--primary-subtle)] bg-[var(--primary-soft)]" : "border-border bg-surface"
                                             )}
-                                            alt={itemDetails.ITEMNAME}
-                                            className="
-                                            h-20
-                                            w-20
-                                            rounded-xl
-                                            border
-                                            border-slate-200
-                                            bg-white
-                                            object-cover
-                                        "
-                                        />
-
-                                        <div className="min-w-0 flex-1">
-
-                                            <div className="flex flex-wrap items-center gap-1">
-
-                                                <h3 className="font-semibold text-sm text-slate-800">
-                                                    {itemDetails.ITEMNAME}
-                                                </h3>
-
-                                                <span className="rounded-full bg-white px-2 py-1 text-xs text-slate-500">
-                                                    New Item
-                                                </span>
-
-                                            </div>
-
-                                            <p className="m-0 text-sm text-slate-500">
-                                                {itemDetails.SUBITEMNAME}
-                                            </p>
-
-                                            <div className="mt-1 flex flex-wrap gap-4 text-sm">
-
-                                                <span className="font-medium text-slate-700">
-                                                    ₹
-                                                    {Number(
-                                                        itemDetails.FinalAmount || 0
-                                                    ).toFixed(2)}
-                                                </span>
-
-                                                {itemDetails.NETWT && (
-                                                    <span className="text-slate-500">
-                                                        Weight:{" "}
-                                                        {itemDetails.NETWT}
-                                                    </span>
-                                                )}
-
-                                            </div>
-
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            onClick={addItemToCombo}
-                                            className="
-                                            inline-flex
-                                            items-center
-                                            justify-center
-                                            gap-2
-                                            rounded-full
-                                            bg-emerald-600
-                                            px-4
-                                            py-2
-                                            text-sm
-                                            font-medium
-                                            text-white
-                                            hover:bg-emerald-700
-                                        "
                                         >
-                                            <Plus size={17} />
-                                            Add to Combo
-                                        </button>
+                                            <span className="w-5 shrink-0 text-center text-xs text-mutedText">{index + 1}</span>
+                                            <ProductImage src={item.ImagePath} alt={item.ITEMNAME} size="sm" />
+                                            <div className="min-w-0 flex-1">
+                                                <p className="m-0 truncate text-sm font-medium text-primaryText">
+                                                    {item.ITEMNAME}
+                                                    {item.SUBITEMNAME && <span className="font-normal text-mutedText"> · {item.SUBITEMNAME}</span>}
+                                                </p>
+                                                <p className="m-0 mt-0.5 flex flex-wrap gap-x-[12px] text-xs text-mutedText">
+                                                    <span>Tag {item.TAGNO}</span>
+                                                    {item.NETWT ? <span>Net Wt {formatWeight(item.NETWT)}</span> : null}
+                                                    {fresh && <span className="font-medium text-[var(--primary-color)]">Just Added</span>}
+                                                </p>
+                                            </div>
+                                            <span className="shrink-0 text-sm font-semibold text-primaryText">{formatAmount(item.FinalAmount || 0)}</span>
+                                            <Button
+                                                variant="danger-ghost"
+                                                size="icon"
+                                                onClick={() => removeItem(index)}
+                                                disabled={isSaving}
+                                                aria-label={`Remove Tag ${item.TAGNO}`}
+                                                title="Remove"
+                                                tabIndex={-1}
+                                                icon={<Trash2 className="h-4 w-4" />}
+                                            />
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
 
-                                    </div>
-
-                                </div>
-                            )}
-
-                            {/* ---------------------------------
-                            SELECTED ITEMS
-                        ---------------------------------- */}
-
-                            <div className="mt-2">
-
-                                <div className="flex items-center justify-between">
-
-                                    <div>
-                                        <h3 className="text-sm m-0 font-semibold text-slate-800">
-                                            Selected Items
-                                        </h3>
-
-                                        <p className="text-xs text-slate-500">
-                                            Products included in this combo
-                                        </p>
-                                    </div>
-
-                                    {items.length > 0 && (
-                                        <span className="text-sm font-medium text-slate-600">
-                                            {items.length} item
-                                            {items.length !== 1
-                                                ? "s"
-                                                : ""}
-                                        </span>
-                                    )}
-
-                                </div>
-
-                                {items.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center">
-
-                                        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm">
-                                            <PackagePlus size={22} />
-                                        </div>
-
-                                        <p className="text-sm font-medium text-slate-600">
-                                            No items added yet
-                                        </p>
-
-                                        <p className="mt-1 text-xs text-slate-400">
-                                            Scan or enter a Tag Key above to
-                                            add products
-                                        </p>
-
-                                    </div>
-                                ) : (
-                                    <div className="overflow-hidden rounded-xl border border-slate-200">
-
-                                        <div className="hidden grid-cols-[1fr_120px_60px] border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 sm:grid">
-                                            <span>Product</span>
-                                            <span>Price</span>
-                                            <span />
-                                        </div>
-
-                                        <div className="divide-y divide-slate-100">
-
-                                            {items.map((item, index) => (
-                                                <div
-                                                    key={`${item.TAGNO} -${index} `}
-                                                    className="
-                                                    grid
-                                                    grid-cols-1
-                                                    gap-3
-                                                    px-2
-                                                    py-2
-                                                    sm:grid-cols-[1fr_120px_60px]
-                                                    sm:items-center
-                                                "
-                                                >
-
-                                                    <div className="flex items-center gap-3">
-
-                                                        <img
-                                                            src={getImage(
-                                                                item.ImagePath
-                                                            )}
-                                                            alt={
-                                                                item.ITEMNAME
-                                                            }
-                                                            className="
-                                                            h-12
-                                                            w-12
-                                                            rounded-lg
-                                                            border
-                                                            border-slate-200
-                                                            object-cover
-                                                        "
-                                                        />
-
-                                                        <div>
-                                                            <span className="flex flex-col sm:flex-row items-center gap-2 m-0">
-                                                                <p className="text-sm font-medium text-slate-800">
-                                                                    {
-                                                                        item.ITEMNAME
-                                                                    }
-                                                                </p>
-
-                                                                <p className="text-xs text-slate-500">
-                                                                    {
-                                                                        item.SUBITEMNAME
-                                                                    }
-                                                                </p>
-                                                            </span>
-                                                           
-
-                                                            {item.TAGNO && (
-                                                                <p className="m-0 text-xs text-slate-400">
-                                                                    Tag:{" "}
-                                                                    {
-                                                                        item.TAGNO
-                                                                    }
-                                                                </p>
-                                                            )}
-                                                        </div>
-
-                                                    </div>
-
-                                                    <div className="text-sm font-semibold text-slate-700">
-                                                        ₹
-                                                        {Number(
-                                                            item.FinalAmount || 0
-                                                        ).toFixed(2)}
-                                                    </div>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            removeItem(index)
-                                                        }
-                                                        className="
-                                                        flex
-                                                        h-9
-                                                        w-9
-                                                        items-center
-                                                        justify-center
-                                                        rounded-lg
-                                                        text-slate-400
-                                                        hover:bg-red-50
-                                                        hover:text-red-600
-                                                    "
-                                                    >
-                                                        <Trash2 size={17} />
-                                                    </button>
-
-                                                </div>
-                                            ))}
-
-                                        </div>
-                                    </div>
-                                )}
-
-                            </div>
-
-                        </div>
-                    </div>
-              
-
-
-                {/* ---------------------------------
-                    SUMMARY
-                ---------------------------------- */}
-
-                <div className="mt-2 rounded-2xl border border-slate-200 bg-white shadow-sm">
-
-                    <div className="flex flex-col gap-2 p-2 sm:flex-row sm:items-center sm:justify-between">
-
-                        <div>
-                            <p className="text-sm m-0 text-slate-500">
-                                Combo Total
+                        {needed > 0 && items.length > 0 && (
+                            <p className="m-0 text-xs text-[var(--warning-color)]">
+                                Add {needed} More {needed === 1 ? "Product" : "Products"} To Save This Combo.
                             </p>
-
-                            <p className="text-2xl m-0 font-bold text-slate-900">
-                                {formatAmount(totalPrice)}
-                            </p>
-
-                            <p className="text-xs m-0 text-slate-400">
-                                Sum of selected product prices
-                            </p>
-                        </div>
-                        <div className=" flex gap-2">
-                            <button
-                                onClick={handleReset}
-                                className="
-                                inline-flex
-                                items-center
-                                justify-center
-                                gap-2
-                                rounded-full
-                                bg-orange-600
-                                px-3
-                                py-2
-                                text-sm
-                                font-semibold
-                                text-white
-                                transition
-                                hover:bg-orange-700
-                                disabled:cursor-not-allowed
-                                disabled:bg-slate-300
-                            "
-                            >
-                                <RotateCcw size={14} />
-                                Reset
-                            </button>
-                            <button
-                                type="button"
-                                disabled={!canCreate}
-                                onClick={handleSubmit}
-                                className="
-                                inline-flex
-                                items-center
-                                justify-center
-                                gap-2
-                                rounded-full
-                                bg-orange-600
-                                px-3
-                                py-2
-                                text-sm
-                                font-semibold
-                                text-white
-                                transition
-                                hover:bg-orange-700
-                                disabled:cursor-not-allowed
-                                disabled:bg-slate-300
-                            "
-                            >
-                                <Check size={18} />
-                                {isEditMode ? 'Update Combo' : 'Create Combo'}
-                            </button>
-                        </div>
-                      
-                    </div>
-
-                    {items.length < 2 && (
-                        <div className="border-t border-amber-100 bg-amber-50 px-2 py-2 text-sm text-amber-700">
-                            Add at least{" "}
-                            <strong>{2 - items.length}</strong>{" "}
-                            more item
-                            {2 - items.length !== 1 ? "s" : ""} to
-                            create this combo.
-                        </div>
-                    )}
-
+                        )}
+                    </FormSection>
                 </div>
 
-            </div>
-        </div>
+                <FormActions
+                    className="mt-0"
+                    left={
+                        <>
+                            <Button variant="outline" size="sm" onClick={handleReset} disabled={isSaving} icon={<RotateCcw className="h-3.5 w-3.5" />}>
+                                Reset
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => navigate(-1)} disabled={isSaving} icon={<X className="h-3.5 w-3.5" />}>
+                                Cancel
+                            </Button>
+                            <span className="text-xs text-mutedText">
+                                Total <span className="font-semibold text-primaryText">{formatAmount(totalPrice)}</span> · {items.length} {items.length === 1 ? "Product" : "Products"}
+                            </span>
+                        </>
+                    }
+                >
+                    <Button type="submit" loading={isSaving} icon={<Save className="h-4 w-4" />}>
+                        {isSaving ? (isEditMode ? "Updating…" : "Saving…") : isEditMode ? "Update Combo" : "Create Combo"}
+                    </Button>
+                </FormActions>
+            </form>
+        </FormPage>
     );
 }
 
-export default AddComboProducts
+export default AddComboProducts;
